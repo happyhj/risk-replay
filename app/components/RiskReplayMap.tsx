@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import DeckGL from '@deck.gl/react';
 import { ScatterplotLayer } from '@deck.gl/layers';
 import { Map } from '@vis.gl/react-mapbox';
@@ -32,9 +32,39 @@ const RiskReplayMap = () => {
   });
 
   const [selectedCity, setSelectedCity] = useState('seattle');
+  const [viewportChanged, setViewportChanged] = useState(false);
+  const [selectedCrime, setSelectedCrime] = useState<any>(null);
 
-  // useCrimes 훅 사용 - 훨씬 깔끔!
-  const { crimes, loading, error } = useCrimes(selectedCity);
+  // bounds 계산 함수
+  const calculateBounds = () => {
+    const { longitude, latitude, zoom } = viewState;
+    
+    // 줌 레벨에 따른 대략적인 범위 계산
+    const latRange = 180 / Math.pow(2, zoom) * 2;
+    const lngRange = 360 / Math.pow(2, zoom) * 3;
+    
+    return {
+      minLat: latitude - latRange / 2,
+      maxLat: latitude + latRange / 2,
+      minLng: longitude - lngRange / 2,
+      maxLng: longitude + lngRange / 2
+    };
+  };
+
+  // 데이터 가져오기 훅
+  const { crimes, loading, error, fetchCrimes } = useCrimes();
+
+  // 검색 버튼 핸들러
+  const handleSearchThisArea = () => {
+    const bounds = calculateBounds();
+    fetchCrimes(selectedCity, bounds);
+    setViewportChanged(false);
+  };
+
+  // 뷰포트 변경 감지
+  useEffect(() => {
+    setViewportChanged(true);
+  }, [viewState]);
 
   // 선택된 도시에 따라 뷰포트 변경
   const cityViewports = {
@@ -58,18 +88,34 @@ const RiskReplayMap = () => {
     });
   };
 
+  // 줌 레벨에 따른 반경 계산
+  const getRadiusScale = () => {
+    const zoom = viewState.zoom;
+    if (zoom < 10) return 50;
+    if (zoom < 12) return 40;
+    if (zoom < 14) return 30;
+    if (zoom < 16) return 20;
+    return 15;
+  };
+
   // 범죄 데이터 레이어
   const scatterplotLayer = new ScatterplotLayer({
     id: 'crimes',
     data: crimes,
     getPosition: (d: any) => [d.longitude, d.latitude],
-    getRadius: (d: any) => Math.max(30, d.risk_score * 100),
-    getFillColor: (d: any) => categoryColors[d.risk_category as keyof typeof categoryColors] || [128, 128, 128],
+    getRadius: (d: any) => d.risk_score * getRadiusScale(),
+    getFillColor: (d: any) => (categoryColors[d.risk_category as keyof typeof categoryColors] || [128, 128, 128]) as [number, number, number],
     getLineColor: [255, 255, 255],
-    getLineWidth: 2,
-    radiusMinPixels: 10,
-    radiusMaxPixels: 50,
+    getLineWidth: 1,
+    radiusMinPixels: 5,
+    radiusMaxPixels: 30,
+    radiusScale: 1,
+    filled: true,
+    stroked: true,
     pickable: true,
+    autoHighlight: true,
+    highlightColor: [255, 255, 255, 100],
+    opacity: 0.8,
     onHover: (info: any) => {
       if (info.object) {
         console.log('Crime hovered:', info.object);
@@ -77,13 +123,107 @@ const RiskReplayMap = () => {
     },
     onClick: (info: any) => {
       if (info.object) {
-        alert(`범죄 유형: ${info.object.offense_category}\n위험도: ${info.object.risk_score}\n주소: ${info.object.block_address || '정보 없음'}`);
+        setSelectedCrime(info.object);
       }
     }
   });
 
+  // 날짜 포맷 함수
+  const formatDateTime = (datetime: string) => {
+    const date = new Date(datetime);
+    return date.toLocaleString('ko-KR', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  };
+
   return (
     <div className="w-full h-screen relative">
+      {/* 검색 버튼 */}
+      {viewportChanged && crimes.length > 0 && (
+        <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-20">
+          <button
+            onClick={handleSearchThisArea}
+            className="bg-white hover:bg-gray-100 text-gray-800 font-medium py-2 px-4 rounded-lg shadow-lg flex items-center space-x-2"
+            disabled={loading}
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <span>{loading ? '검색 중...' : '이 지역 검색'}</span>
+          </button>
+        </div>
+      )}
+
+      {/* 범죄 상세정보 팝업 */}
+      {selectedCrime && (
+        <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-30 bg-white rounded-lg shadow-2xl p-6 max-w-md w-full mx-4">
+          <div className="flex justify-between items-start mb-4">
+            <h2 className="text-xl font-bold">범죄 상세정보</h2>
+            <button
+              onClick={() => setSelectedCrime(null)}
+              className="text-gray-400 hover:text-gray-600"
+            >
+              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+          
+          <div className="space-y-3">
+            <div className="flex items-center space-x-2">
+              <div 
+                className="w-4 h-4 rounded-full"
+                style={{backgroundColor: `rgb(${(categoryColors[selectedCrime.risk_category as keyof typeof categoryColors] || [128, 128, 128]).join(',')})`}}
+              />
+              <span className="font-medium">{selectedCrime.risk_category}</span>
+            </div>
+            
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <span className="text-gray-500">범죄 유형</span>
+                <p className="font-medium">{selectedCrime.offense_category}</p>
+              </div>
+              <div>
+                <span className="text-gray-500">위험도</span>
+                <p className="font-medium text-red-600">{selectedCrime.risk_score.toFixed(2)}</p>
+              </div>
+              <div>
+                <span className="text-gray-500">발생 일시</span>
+                <p className="font-medium">{formatDateTime(selectedCrime.offense_datetime)}</p>
+              </div>
+              <div>
+                <span className="text-gray-500">도시</span>
+                <p className="font-medium capitalize">{selectedCrime.city}</p>
+              </div>
+            </div>
+            
+            <div>
+              <span className="text-gray-500 text-sm">위치</span>
+              <p className="font-medium">{selectedCrime.block_address || '주소 정보 없음'}</p>
+              {selectedCrime.neighborhood && (
+                <p className="text-sm text-gray-600">지역: {selectedCrime.neighborhood}</p>
+              )}
+              {selectedCrime.borough && (
+                <p className="text-sm text-gray-600">자치구: {selectedCrime.borough}</p>
+              )}
+              <p className="text-xs text-gray-400 mt-1">
+                좌표: {selectedCrime.latitude.toFixed(6)}, {selectedCrime.longitude.toFixed(6)}
+              </p>
+            </div>
+            
+            <div className="pt-3 border-t">
+              <p className="text-xs text-gray-500">
+                ID: {selectedCrime.id}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 컨트롤 패널 */}
       <div className="absolute top-4 left-4 z-10 bg-white rounded-lg shadow-lg p-4">
         <h1 className="text-xl font-bold mb-4">Risk Replay</h1>
@@ -126,19 +266,36 @@ const RiskReplayMap = () => {
             <div className="text-blue-600">데이터 로딩 중...</div>
           ) : error ? (
             <div className="text-red-600">에러: {error}</div>
-          ) : (
+          ) : crimes.length > 0 ? (
             <>
               <div>총 범죄: {crimes.length}건</div>
-              <div className="text-gray-500">실제 데이터</div>
+              <div className="text-gray-500">2025.04.01 ~ 04.02</div>
             </>
+          ) : (
+            <div className="text-gray-500">
+              검색 버튼을 눌러 데이터를 가져오세요
+            </div>
           )}
         </div>
+        
+        {/* 초기 검색 버튼 */}
+        {crimes.length === 0 && !loading && (
+          <button
+            onClick={handleSearchThisArea}
+            className="mt-3 w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded flex items-center justify-center space-x-2"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <span>이 지역 검색</span>
+          </button>
+        )}
       </div>
 
       {/* 지도 */}
       <DeckGL
         viewState={viewState}
-        onViewStateChange={({viewState}) => setViewState(viewState)}
+        onViewStateChange={(evt) => setViewState(evt.viewState as typeof viewState)}
         controller={true}
         layers={[scatterplotLayer]}
       >
