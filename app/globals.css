@@ -23,4 +23,26 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+  overflow: hidden;
+}
+
+/* Mapbox 컨트롤 숨기기 */
+.mapboxgl-control-container {
+  display: none !important;
+}
+
+/* Mapbox 추가 div 요소 숨기기 */
+div[mapboxgl-children] {
+  display: none !important;
+}
+
+/* 전체 페이지 스크롤 방지 */
+html {
+  overflow: hidden;
+}
+
+/* 메인 컨테이너 스크롤 방지 */
+#__next {
+  height: 100vh;
+  overflow: hidden;
 }
