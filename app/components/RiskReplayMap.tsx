@@ -2,11 +2,13 @@
 
 import React, { useState, useEffect } from 'react';
 import DeckGL from '@deck.gl/react';
-import { ScatterplotLayer } from '@deck.gl/layers';
 import { SolidPolygonLayer } from '@deck.gl/layers';
 import { Map } from '@vis.gl/react-mapbox';
 
 import { useCrimes } from '../hooks/useCrimes';
+import { createCrimeScatterLayer } from './CrimeScatterLayer';
+import { createCrimeStackLayer } from './CrimeStackLayer';
+import { generateStackedCrimeData } from '../utils/crimeClusterUtils';
 
 // 범죄 카테고리 정보
 const crimeCategories = [
@@ -50,6 +52,16 @@ const RiskReplayMap = () => {
   const [selectedCategories, setSelectedCategories] = useState<Set<string>>(
     new Set(crimeCategories.map(cat => cat.code)) // 초기값: 모든 카테고리 선택
   );
+  const [viewMode, setViewMode] = useState<'flat' | 'stacked'>('flat');
+
+  // 3D 모드일 때 카메라 각도 자동 조정
+  React.useEffect(() => {
+    if (viewMode === 'stacked') {
+      setViewState(prev => ({ ...prev, pitch: 45 }));
+    } else {
+      setViewState(prev => ({ ...prev, pitch: 0 }));
+    }
+  }, [viewMode]);
 
   // bounds 계산 함수
   const calculateBounds = () => {
@@ -274,35 +286,31 @@ const RiskReplayMap = () => {
     return 15;
   };
 
-  // 범죄 데이터 레이어 (기본)
-  const scatterplotLayer = new ScatterplotLayer({
-    id: 'crimes',
-    data: filteredCrimes,
-    getPosition: (d: any) => [d.longitude, d.latitude],
-    getRadius: (d: any) => d.risk_score * getRadiusScale(),
-    getFillColor: (d: any) => (categoryColors[d.risk_category as keyof typeof categoryColors] || [128, 128, 128]) as [number, number, number],
-    getLineColor: [255, 255, 255],
-    getLineWidth: 1,
-    radiusMinPixels: 5,
-    radiusMaxPixels: 30,
-    radiusScale: 1,
-    filled: true,
-    stroked: true,
-    pickable: true,
-    autoHighlight: true,
-    highlightColor: [255, 255, 255, 100],
-    opacity: 0.8,
-    onHover: (info: any) => {
-      if (info.object) {
-        console.log('Crime hovered:', info.object);
+  // 범죄 데이터 레이어 생성
+  const crimeLayer = React.useMemo(() => {
+    console.log('Filtered crimes count:', filteredCrimes.length);
+    console.log('View mode:', viewMode);
+    
+    const layerProps = {
+      data: filteredCrimes,  // 클러스터링 없이 원본 데이터 사용
+      categoryColors,
+      getRadiusScale,
+      onHover: (info: any) => {
+        if (info.object) {
+          console.log('Crime hovered:', info.object);
+        }
+      },
+      onClick: (info: any) => {
+        if (info.object) {
+          setSelectedCrime(info.object);
+        }
       }
-    },
-    onClick: (info: any) => {
-      if (info.object) {
-        setSelectedCrime(info.object);
-      }
-    }
-  });
+    };
+
+    return viewMode === 'stacked' 
+      ? createCrimeStackLayer(layerProps)
+      : createCrimeScatterLayer(layerProps);
+  }, [viewMode, filteredCrimes, categoryColors, getRadiusScale]);
 
   // 반경 원 생성 함수
   const generateCircle = (center: [number, number], radiusKm: number, points = 64) => {
@@ -480,6 +488,35 @@ const RiskReplayMap = () => {
           </div>
         </div>
 
+        {/* 시각화 모드 선택 */}
+        <div className="mb-4">
+          <h3 className="text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">시각화 모드</h3>
+          <div className="space-y-1">
+            <label className="flex items-center cursor-pointer">
+              <input
+                type="radio"
+                name="viewMode"
+                value="flat"
+                checked={viewMode === 'flat'}
+                onChange={(e) => setViewMode(e.target.value as 'flat' | 'stacked')}
+                className="mr-2 text-blue-600"
+              />
+              <span className="text-sm text-gray-600 dark:text-gray-400">평면 보기</span>
+            </label>
+            <label className="flex items-center cursor-pointer">
+              <input
+                type="radio"
+                name="viewMode"
+                value="stacked"
+                checked={viewMode === 'stacked'}
+                onChange={(e) => setViewMode(e.target.value as 'flat' | 'stacked')}
+                className="mr-2 text-blue-600"
+              />
+              <span className="text-sm text-gray-600 dark:text-gray-400">3D 스택 보기</span>
+            </label>
+          </div>
+        </div>
+
         {/* 범죄 유형 필터 */}
         <div className="mb-4">
           <div className="flex items-center justify-between mb-2">
@@ -568,6 +605,9 @@ const RiskReplayMap = () => {
                 <div className="text-gray-500 dark:text-gray-400">
                   카테고리: {selectedCategories.size}/{crimeCategories.length}개
                 </div>
+                <div className="text-gray-500 dark:text-gray-400">
+                  모드: {viewMode === 'flat' ? '평면' : '3D 스택'}
+                </div>
                 {!showAllTime && (
                   <div className="text-gray-500 dark:text-gray-400">
                     {String(selectedHour).padStart(2, '0')}:00 ±{timeRangeMinutes/2}분
@@ -602,7 +642,7 @@ const RiskReplayMap = () => {
           viewState={viewState}
           onViewStateChange={(evt) => setViewState(evt.viewState as typeof viewState)}
           controller={true}
-          layers={[radiusLayer, scatterplotLayer]}
+          layers={[radiusLayer, crimeLayer]}
           style={{ width: '100%', height: '100%' }}
         >
           <Map
