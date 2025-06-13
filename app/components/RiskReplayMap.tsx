@@ -7,7 +7,8 @@ import { Map } from '@vis.gl/react-mapbox';
 
 import { useCrimes } from '../hooks/useCrimes';
 import { createCrimeScatterLayer } from './CrimeScatterLayer';
-import { createCrimeStackLayer } from './CrimeStackLayer';
+import { createCrime2DStackLayer } from './Crime2DStackLayer';
+import { createCrime3DStackLayer } from './Crime3DStackLayer';
 import { generateStackedCrimeData } from '../utils/crimeClusterUtils';
 
 // 범죄 카테고리 정보
@@ -52,11 +53,11 @@ const RiskReplayMap = () => {
   const [selectedCategories, setSelectedCategories] = useState<Set<string>>(
     new Set(crimeCategories.map(cat => cat.code)) // 초기값: 모든 카테고리 선택
   );
-  const [viewMode, setViewMode] = useState<'flat' | 'stacked'>('flat');
+  const [viewMode, setViewMode] = useState<'flat' | '2d-stack' | '3d-stack'>('flat');
 
-  // 3D 모드일 때 카메라 각도 자동 조정
+  // 스택 모드일 때 카메라 각도 자동 조정
   React.useEffect(() => {
-    if (viewMode === 'stacked') {
+    if (viewMode === '2d-stack' || viewMode === '3d-stack') {
       setViewState(prev => ({ ...prev, pitch: 45 }));
     } else {
       setViewState(prev => ({ ...prev, pitch: 0 }));
@@ -286,13 +287,46 @@ const RiskReplayMap = () => {
     return 15;
   };
 
+  // 스택 데이터 생성 (메모이제이션)
+  const stackedCrimeData = React.useMemo(() => {
+    if (viewMode === 'flat') return [];
+    console.log('🔍 Generating stacked data for', filteredCrimes.length, 'crimes');
+    
+    // 샘플 범죄 데이터 로깅
+    if (filteredCrimes.length > 0) {
+      console.log('📍 Sample crime data:');
+      filteredCrimes.slice(0, 5).forEach((crime, i) => {
+        console.log(`  ${i}: id=${crime.id}, lat=${crime.latitude.toFixed(6)}, lng=${crime.longitude.toFixed(6)}`);
+      });
+      
+      // ID 중복 검사
+      const ids = filteredCrimes.map(c => c.id);
+      const uniqueIds = new Set(ids);
+      console.log(`🆔 ID Stats: ${ids.length} total, ${uniqueIds.size} unique, ${ids.filter(id => id === null).length} null`);
+    }
+    
+    const result = generateStackedCrimeData(filteredCrimes, 25, 30); // 25m 클러스터링, 30m 스택 높이
+    console.log('✅ Generated', result.length, 'stacked positions');
+    
+    // 스택 결과 샘플 로깅
+    if (result.length > 0) {
+      console.log('📚 Sample stacked positions:');
+      result.slice(0, 5).forEach((crime, i) => {
+        const sp = crime.stackPosition;
+        console.log(`  ${i}: lat=${sp?.latitude?.toFixed(6)}, lng=${sp?.longitude?.toFixed(6)}, elev=${sp?.elevation?.toFixed(1)}`);
+      });
+    }
+    
+    return result;
+  }, [filteredCrimes, viewMode]);
+
   // 범죄 데이터 레이어 생성
   const crimeLayer = React.useMemo(() => {
     console.log('Filtered crimes count:', filteredCrimes.length);
     console.log('View mode:', viewMode);
     
     const layerProps = {
-      data: filteredCrimes,  // 클러스터링 없이 원본 데이터 사용
+      data: viewMode === 'flat' ? filteredCrimes : stackedCrimeData,
       categoryColors,
       getRadiusScale,
       onHover: (info: any) => {
@@ -307,10 +341,17 @@ const RiskReplayMap = () => {
       }
     };
 
-    return viewMode === 'stacked' 
-      ? createCrimeStackLayer(layerProps)
-      : createCrimeScatterLayer(layerProps);
-  }, [viewMode, filteredCrimes, categoryColors, getRadiusScale]);
+    switch(viewMode) {
+      case 'flat':
+        return createCrimeScatterLayer(layerProps);
+      case '2d-stack':
+        return createCrime2DStackLayer(layerProps);
+      case '3d-stack':
+        return createCrime3DStackLayer(layerProps);
+      default:
+        return createCrimeScatterLayer(layerProps);
+    }
+  }, [viewMode, stackedCrimeData, filteredCrimes, categoryColors, getRadiusScale]);
 
   // 반경 원 생성 함수
   const generateCircle = (center: [number, number], radiusKm: number, points = 64) => {
@@ -498,7 +539,7 @@ const RiskReplayMap = () => {
                 name="viewMode"
                 value="flat"
                 checked={viewMode === 'flat'}
-                onChange={(e) => setViewMode(e.target.value as 'flat' | 'stacked')}
+                onChange={(e) => setViewMode(e.target.value as 'flat' | '2d-stack' | '3d-stack')}
                 className="mr-2 text-blue-600"
               />
               <span className="text-sm text-gray-600 dark:text-gray-400">평면 보기</span>
@@ -507,12 +548,23 @@ const RiskReplayMap = () => {
               <input
                 type="radio"
                 name="viewMode"
-                value="stacked"
-                checked={viewMode === 'stacked'}
-                onChange={(e) => setViewMode(e.target.value as 'flat' | 'stacked')}
+                value="2d-stack"
+                checked={viewMode === '2d-stack'}
+                onChange={(e) => setViewMode(e.target.value as 'flat' | '2d-stack' | '3d-stack')}
                 className="mr-2 text-blue-600"
               />
-              <span className="text-sm text-gray-600 dark:text-gray-400">3D 스택 보기</span>
+              <span className="text-sm text-gray-600 dark:text-gray-400">2D 스택 보기</span>
+            </label>
+            <label className="flex items-center cursor-pointer">
+              <input
+                type="radio"
+                name="viewMode"
+                value="3d-stack"
+                checked={viewMode === '3d-stack'}
+                onChange={(e) => setViewMode(e.target.value as 'flat' | '2d-stack' | '3d-stack')}
+                className="mr-2 text-blue-600"
+              />
+              <span className="text-sm text-gray-600 dark:text-gray-400">3D 구체 스택</span>
             </label>
           </div>
         </div>
@@ -606,7 +658,7 @@ const RiskReplayMap = () => {
                   카테고리: {selectedCategories.size}/{crimeCategories.length}개
                 </div>
                 <div className="text-gray-500 dark:text-gray-400">
-                  모드: {viewMode === 'flat' ? '평면' : '3D 스택'}
+                  모드: {viewMode === 'flat' ? '평면' : viewMode === '2d-stack' ? '2D 스택' : '3D 구체'}
                 </div>
                 {!showAllTime && (
                   <div className="text-gray-500 dark:text-gray-400">
