@@ -38,7 +38,9 @@ const RiskReplayMap = () => {
   const [searchRadius, setSearchRadius] = useState(1); // km
   const [showAllTime, setShowAllTime] = useState(true);
   const [selectedHour, setSelectedHour] = useState(12); // 0-23
+  const [selectedMinute, setSelectedMinute] = useState(0); // 0-59 (부드러운 재생용)
   const [timeRangeMinutes, setTimeRangeMinutes] = useState(60); // 10분-180분(3시간)
+  const [isPlaying, setIsPlaying] = useState(false);
 
   // bounds 계산 함수
   const calculateBounds = () => {
@@ -68,8 +70,8 @@ const RiskReplayMap = () => {
       const crimeHour = crimeDate.getHours();
       const crimeMinutes = crimeDate.getMinutes();
       
-      // 선택된 시간을 분으로 변환
-      const selectedTotalMinutes = selectedHour * 60;
+      // 선택된 시간을 분으로 변환 (selectedMinute 포함)
+      const selectedTotalMinutes = selectedHour * 60 + selectedMinute;
       const crimeTotalMinutes = crimeHour * 60 + crimeMinutes;
       
       // 시간 범위 계산 (앞뒤로 timeRangeMinutes/2)
@@ -88,7 +90,7 @@ const RiskReplayMap = () => {
         return crimeTotalMinutes >= startMinutes && crimeTotalMinutes <= endMinutes;
       }
     });
-  }, [allCrimes, showAllTime, selectedHour, timeRangeMinutes]);
+  }, [allCrimes, showAllTime, selectedHour, selectedMinute, timeRangeMinutes]);
 
   // 반경 내 시간 필터링된 데이터 (통계용)
   const filteredCrimesInRadius = React.useMemo(() => {
@@ -99,7 +101,8 @@ const RiskReplayMap = () => {
       const crimeHour = crimeDate.getHours();
       const crimeMinutes = crimeDate.getMinutes();
       
-      const selectedTotalMinutes = selectedHour * 60;
+      // 선택된 시간을 분으로 변환 (selectedMinute 포함)
+      const selectedTotalMinutes = selectedHour * 60 + selectedMinute;
       const crimeTotalMinutes = crimeHour * 60 + crimeMinutes;
       
       const halfRange = timeRangeMinutes / 2;
@@ -114,7 +117,7 @@ const RiskReplayMap = () => {
         return crimeTotalMinutes >= startMinutes && crimeTotalMinutes <= endMinutes;
       }
     });
-  }, [crimesInRadius, showAllTime, selectedHour, timeRangeMinutes]);
+  }, [crimesInRadius, showAllTime, selectedHour, selectedMinute, timeRangeMinutes]);
 
   // 검색 버튼 핸들러
   const handleSearchThisArea = () => {
@@ -131,6 +134,61 @@ const RiskReplayMap = () => {
   useEffect(() => {
     setViewportChanged(true);
   }, [viewState]);
+
+  // 시간대별 레이블과 이모지
+  const getTimeLabel = (hour: number) => {
+    if (hour >= 5 && hour < 9) return { label: 'Morning', emoji: '🌅' };
+    if (hour >= 9 && hour < 12) return { label: 'Late Morning', emoji: '☀️' };
+    if (hour >= 12 && hour < 17) return { label: 'Afternoon', emoji: '🌞' };
+    if (hour >= 17 && hour < 20) return { label: 'Evening', emoji: '🌆' };
+    if (hour >= 20 && hour < 24) return { label: 'Night', emoji: '🌙' };
+    return { label: 'Dawn', emoji: '🌌' };
+  };
+
+  // 자동 재생 효과 (30fps로 24시간을 24초에)
+  useEffect(() => {
+    if (!isPlaying || showAllTime) return;
+
+    const fps = 30;
+    const totalFrames = fps * 24; // 24초 * 30fps = 720 프레임
+    const minutesPerFrame = (24 * 60) / totalFrames; // 총 1440분 / 720프레임 = 2분/프레임
+
+    const interval = setInterval(() => {
+      setSelectedMinute(prev => {
+        const nextMinute = prev + minutesPerFrame;
+        const totalMinutes = selectedHour * 60 + nextMinute;
+        
+        if (totalMinutes >= 24 * 60) {
+          setIsPlaying(false); // 24시간 완료 시 정지
+          setSelectedHour(0);
+          return 0;
+        }
+        
+        const newHour = Math.floor(totalMinutes / 60);
+        const newMinute = totalMinutes % 60;
+        
+        if (newHour !== selectedHour) {
+          setSelectedHour(newHour);
+        }
+        
+        return newMinute;
+      });
+    }, 1000 / fps); // 30fps = 33.33ms
+
+    return () => clearInterval(interval);
+  }, [isPlaying, showAllTime, selectedHour]);
+
+  // 재생 시작/정지 핸들러
+  const togglePlayback = () => {
+    if (!isPlaying) {
+      setShowAllTime(false); // 전체 시간 표시 해제
+      if (selectedHour >= 23 && selectedMinute > 30) {
+        setSelectedHour(0); // 23시 30분 이후면 0시부터 재시작
+        setSelectedMinute(0);
+      }
+    }
+    setIsPlaying(!isPlaying);
+  };
 
   // 선택된 도시에 따라 뷰포트 변경
   const cityViewports = {
@@ -164,7 +222,7 @@ const RiskReplayMap = () => {
     return 15;
   };
 
-  // 범죄 데이터 레이어
+  // 범죄 데이터 레이어 (기본)
   const scatterplotLayer = new ScatterplotLayer({
     id: 'crimes',
     data: filteredCrimes,
@@ -457,11 +515,35 @@ const RiskReplayMap = () => {
 
           {!showAllTime && (
             <>
+              {/* 재생 컨트롤 */}
+              <div className="mb-3">
+                <div className="flex items-center space-x-2 mb-2">
+                  <button
+                    onClick={togglePlayback}
+                    className={`px-3 py-2 rounded text-sm font-medium ${
+                      isPlaying 
+                        ? 'bg-red-500 hover:bg-red-600 text-white' 
+                        : 'bg-blue-500 hover:bg-blue-600 text-white'
+                    }`}
+                  >
+                    {isPlaying ? '⏸️ 정지' : '▶️ 재생'}
+                  </button>
+                  <span className="text-xs text-gray-500">
+                    {isPlaying ? '24초 타임랩스 재생 중' : '24시간을 24초에'}
+                  </span>
+                </div>
+                {/* 시간대 표시 */}
+                <div className="flex items-center space-x-2">
+                  <span className="text-lg">{getTimeLabel(selectedHour).emoji}</span>
+                  <span className="text-sm font-medium">{getTimeLabel(selectedHour).label}</span>
+                </div>
+              </div>
+
               {/* 시간 슬라이더 */}
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-sm font-medium">
-                    시간: {String(selectedHour).padStart(2, '0')}:00
+                    시간: {String(selectedHour).padStart(2, '0')}:{String(Math.floor(selectedMinute)).padStart(2, '0')}
                   </label>
                   <span className="text-xs text-gray-500">
                     ±{timeRangeMinutes/2}분
@@ -472,8 +554,14 @@ const RiskReplayMap = () => {
                   min="0"
                   max="23"
                   value={selectedHour}
-                  onChange={(e) => setSelectedHour(Number(e.target.value))}
-                  className="w-full"
+                  onChange={(e) => {
+                    if (!isPlaying) {
+                      setSelectedHour(Number(e.target.value));
+                      setSelectedMinute(0);
+                    }
+                  }}
+                  disabled={isPlaying}
+                  className="w-full disabled:opacity-50"
                 />
                 <div className="flex justify-between text-xs text-gray-400 mt-1">
                   <span>00:00</span>
@@ -494,7 +582,8 @@ const RiskReplayMap = () => {
                   step="10"
                   value={timeRangeMinutes}
                   onChange={(e) => setTimeRangeMinutes(Number(e.target.value))}
-                  className="w-full"
+                  disabled={isPlaying}
+                  className="w-full disabled:opacity-50"
                 />
                 <div className="flex justify-between text-xs text-gray-400 mt-1">
                   <span>±5분</span>
