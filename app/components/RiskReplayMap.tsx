@@ -35,7 +35,7 @@ const RiskReplayMap = () => {
   const [selectedCity, setSelectedCity] = useState('seattle');
   const [viewportChanged, setViewportChanged] = useState(false);
   const [selectedCrime, setSelectedCrime] = useState<any>(null);
-  const [searchRadius, setSearchRadius] = useState(2); // km
+  const [searchRadius, setSearchRadius] = useState(1); // km
   const [showAllTime, setShowAllTime] = useState(true);
   const [selectedHour, setSelectedHour] = useState(12); // 0-23
   const [timeRangeMinutes, setTimeRangeMinutes] = useState(60); // 10분-180분(3시간)
@@ -57,13 +57,13 @@ const RiskReplayMap = () => {
   };
 
   // 데이터 가져오기 훅
-  const { crimes, loading, error, fetchCrimes } = useCrimes();
+  const { allCrimes, crimesInRadius, loading, error, fetchCrimes } = useCrimes();
 
-  // 시간 필터링된 범죄 데이터
+  // 시간 필터링된 범죄 데이터 (지도 표시용 - 모든 데이터)
   const filteredCrimes = React.useMemo(() => {
-    if (showAllTime) return crimes;
+    if (showAllTime) return allCrimes;
 
-    return crimes.filter(crime => {
+    return allCrimes.filter(crime => {
       const crimeDate = new Date(crime.offense_datetime);
       const crimeHour = crimeDate.getHours();
       const crimeMinutes = crimeDate.getMinutes();
@@ -88,7 +88,33 @@ const RiskReplayMap = () => {
         return crimeTotalMinutes >= startMinutes && crimeTotalMinutes <= endMinutes;
       }
     });
-  }, [crimes, showAllTime, selectedHour, timeRangeMinutes]);
+  }, [allCrimes, showAllTime, selectedHour, timeRangeMinutes]);
+
+  // 반경 내 시간 필터링된 데이터 (통계용)
+  const filteredCrimesInRadius = React.useMemo(() => {
+    if (showAllTime) return crimesInRadius;
+
+    return crimesInRadius.filter(crime => {
+      const crimeDate = new Date(crime.offense_datetime);
+      const crimeHour = crimeDate.getHours();
+      const crimeMinutes = crimeDate.getMinutes();
+      
+      const selectedTotalMinutes = selectedHour * 60;
+      const crimeTotalMinutes = crimeHour * 60 + crimeMinutes;
+      
+      const halfRange = timeRangeMinutes / 2;
+      const startMinutes = selectedTotalMinutes - halfRange;
+      const endMinutes = selectedTotalMinutes + halfRange;
+      
+      if (startMinutes < 0) {
+        return crimeTotalMinutes >= (1440 + startMinutes) || crimeTotalMinutes <= endMinutes;
+      } else if (endMinutes >= 1440) {
+        return crimeTotalMinutes >= startMinutes || crimeTotalMinutes <= (endMinutes - 1440);
+      } else {
+        return crimeTotalMinutes >= startMinutes && crimeTotalMinutes <= endMinutes;
+      }
+    });
+  }, [crimesInRadius, showAllTime, selectedHour, timeRangeMinutes]);
 
   // 검색 버튼 핸들러
   const handleSearchThisArea = () => {
@@ -214,7 +240,7 @@ const RiskReplayMap = () => {
   return (
     <div className="w-full h-screen relative overflow-hidden">
       {/* 검색 버튼 */}
-      {viewportChanged && crimes.length > 0 && (
+      {viewportChanged && allCrimes.length > 0 && (
         <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-20">
           <button
             onClick={handleSearchThisArea}
@@ -319,9 +345,9 @@ const RiskReplayMap = () => {
           </label>
           <input
             type="range"
-            min="0.5"
-            max="10"
-            step="0.5"
+            min="0.3"
+            max="3"
+            step="0.1"
             value={searchRadius}
             onChange={(e) => {
               setSearchRadius(Number(e.target.value));
@@ -330,8 +356,9 @@ const RiskReplayMap = () => {
             className="w-full"
           />
           <div className="flex justify-between text-xs text-gray-500 mt-1">
-            <span>0.5km</span>
-            <span>10km</span>
+            <span>0.3km</span>
+            <span>1.5km</span>
+            <span>3km</span>
           </div>
         </div>
 
@@ -360,16 +387,18 @@ const RiskReplayMap = () => {
             <div className="text-blue-600">데이터 로딩 중...</div>
           ) : error ? (
             <div className="text-red-600">에러: {error}</div>
-          ) : crimes.length > 0 ? (
+          ) : allCrimes.length > 0 ? (
             <>
-              <div>총 범죄: {filteredCrimes.length}건 / {crimes.length}건</div>
-              <div className="text-gray-500">반경 {searchRadius}km 내</div>
-              {!showAllTime && (
-                <div className="text-gray-500">
-                  {String(selectedHour).padStart(2, '0')}:00 ±{timeRangeMinutes/2}분
-                </div>
-              )}
-              <div className="text-gray-500">2025.04.01 ~ 04.02</div>
+              <div className="space-y-1">
+                <div>반경 내: {filteredCrimesInRadius.length}건</div>
+                <div>전체: {filteredCrimes.length}건</div>
+                <div className="text-gray-500">검색 반경 {searchRadius}km</div>
+                {!showAllTime && (
+                  <div className="text-gray-500">
+                    {String(selectedHour).padStart(2, '0')}:00 ±{timeRangeMinutes/2}분
+                  </div>
+                )}
+              </div>
             </>
           ) : (
             <div className="text-gray-500">
@@ -379,7 +408,7 @@ const RiskReplayMap = () => {
         </div>
         
         {/* 초기 검색 버튼 */}
-        {crimes.length === 0 && !loading && (
+        {allCrimes.length === 0 && !loading && (
           <button
             onClick={handleSearchThisArea}
             className="mt-3 w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded flex items-center justify-center space-x-2"
@@ -409,9 +438,9 @@ const RiskReplayMap = () => {
         </DeckGL>
       </div>
 
-      {/* 시간 필터 패널 */}
-      <div className="absolute bottom-4 left-4 right-4 z-10 bg-white rounded-lg shadow-lg p-4">
-        <div className="flex flex-col space-y-4">
+      {/* 시간 필터 패널 - 우측 하단 컴팩트 */}
+      <div className="absolute bottom-4 right-4 z-10 bg-white rounded-lg shadow-lg p-3 w-80">
+        <div className="space-y-3">
           {/* 전체 표시 체크박스 */}
           <div className="flex items-center space-x-2">
             <input
@@ -426,56 +455,55 @@ const RiskReplayMap = () => {
             </label>
           </div>
 
-          {/* 시간 슬라이더 */}
-          <div className="flex-1">
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-sm font-medium">
-                시간: {String(selectedHour).padStart(2, '0')}:00
-              </label>
-              <span className="text-xs text-gray-500">
-                ±{timeRangeMinutes/2}분 범위
-              </span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="23"
-              value={selectedHour}
-              onChange={(e) => setSelectedHour(Number(e.target.value))}
-              disabled={showAllTime}
-              className="w-full disabled:opacity-50"
-            />
-            <div className="flex justify-between text-xs text-gray-500 mt-1">
-              <span>00:00</span>
-              <span>06:00</span>
-              <span>12:00</span>
-              <span>18:00</span>
-              <span>23:59</span>
-            </div>
-          </div>
+          {!showAllTime && (
+            <>
+              {/* 시간 슬라이더 */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-sm font-medium">
+                    시간: {String(selectedHour).padStart(2, '0')}:00
+                  </label>
+                  <span className="text-xs text-gray-500">
+                    ±{timeRangeMinutes/2}분
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="23"
+                  value={selectedHour}
+                  onChange={(e) => setSelectedHour(Number(e.target.value))}
+                  className="w-full"
+                />
+                <div className="flex justify-between text-xs text-gray-400 mt-1">
+                  <span>00:00</span>
+                  <span>12:00</span>
+                  <span>23:59</span>
+                </div>
+              </div>
 
-          {/* 시간 범위 슬라이더 */}
-          <div className="flex-1">
-            <label className="block text-sm font-medium mb-2">
-              시간 범위: ±{timeRangeMinutes/2}분
-            </label>
-            <input
-              type="range"
-              min="10"
-              max="180"
-              step="10"
-              value={timeRangeMinutes}
-              onChange={(e) => setTimeRangeMinutes(Number(e.target.value))}
-              disabled={showAllTime}
-              className="w-full disabled:opacity-50"
-            />
-            <div className="flex justify-between text-xs text-gray-500 mt-1">
-              <span>±5분</span>
-              <span>±30분</span>
-              <span>±1시간</span>
-              <span>±1.5시간</span>
-            </div>
-          </div>
+              {/* 시간 범위 슬라이더 */}
+              <div>
+                <label className="block text-sm font-medium mb-1">
+                  범위: ±{timeRangeMinutes/2}분
+                </label>
+                <input
+                  type="range"
+                  min="10"
+                  max="180"
+                  step="10"
+                  value={timeRangeMinutes}
+                  onChange={(e) => setTimeRangeMinutes(Number(e.target.value))}
+                  className="w-full"
+                />
+                <div className="flex justify-between text-xs text-gray-400 mt-1">
+                  <span>±5분</span>
+                  <span>±1시간</span>
+                  <span>±1.5시간</span>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>

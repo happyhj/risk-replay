@@ -4,7 +4,8 @@ import { supabase } from '../lib/supabase'
 import type { Crime } from '../lib/supabase'
 
 export const useCrimes = () => {
-  const [crimes, setCrimes] = useState<Crime[]>([])
+  const [allCrimes, setAllCrimes] = useState<Crime[]>([]) // 바운딩 박스 내 모든 범죄
+  const [crimesInRadius, setCrimesInRadius] = useState<Crime[]>([]) // 반경 내 범죄
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -28,36 +29,93 @@ export const useCrimes = () => {
         maxLng: center.longitude + lngDelta
       };
 
-      const query = supabase
-        .from('crimes')
-        .select('*')
-        .eq('city', city)
-        .gte('latitude', bounds.minLat)
-        .lte('latitude', bounds.maxLat)
-        .gte('longitude', bounds.minLng)
-        .lte('longitude', bounds.maxLng)
-        // 날짜 필터링 추가 (2025-04-01 ~ 2025-04-02)
-        // .gte('offense_datetime', '2025-04-01T00:00:00')
-        // .lt('offense_datetime', '2025-04-01T12:00:00')
-        .limit(1000)
-      
       console.log(`Fetching crimes for city: ${city}, center:`, center, 'bounds:', bounds)
 
-      const { data, error } = await query
+      // Pagination을 통해 모든 데이터 가져오기
+      const allData: Crime[] = [];
+      let from = 0;
+      const pageSize = 1000;
+      let hasMore = true;
 
-      if (error) throw error
-      
-      // 서버에서 가져온 데이터를 실제 거리로 필터링
-      const filteredCrimes = data?.filter(crime => {
+      while (hasMore) {
+        let pageData = null;
+        let retryCount = 0;
+        const maxRetries = 3;
+
+        // 재시도 로직
+        while (retryCount <= maxRetries) {
+          try {
+            const query = supabase
+              .from('crimes')
+              .select('*')
+              .eq('city', city)
+              .gte('latitude', bounds.minLat)
+              .lte('latitude', bounds.maxLat)
+              .gte('longitude', bounds.minLng)
+              .lte('longitude', bounds.maxLng)
+              .range(from, from + pageSize - 1);
+
+            const { data, error } = await query;
+
+            if (error) throw error;
+
+            pageData = data;
+            break; // 성공하면 재시도 루프 탈출
+
+          } catch (err) {
+            retryCount++;
+            const waitTime = Math.pow(2, retryCount) * 1000; // 1초, 2초, 4초, 8초 대기
+            
+            if (retryCount <= maxRetries) {
+              console.warn(`Page ${from}-${from + pageSize - 1} failed (attempt ${retryCount}/${maxRetries + 1}), retrying in ${waitTime}ms...`);
+              await new Promise(resolve => setTimeout(resolve, waitTime));
+            } else {
+              console.error(`Failed to fetch page ${from}-${from + pageSize - 1} after ${maxRetries + 1} attempts`);
+              throw err;
+            }
+          }
+        }
+
+        if (pageData && pageData.length > 0) {
+          allData.push(...pageData);
+          console.log(`Fetched page: ${from}-${from + pageData.length - 1}, total so far: ${allData.length}`);
+          
+          // 페이지 크기보다 적게 받았다면 마지막 페이지
+          if (pageData.length < pageSize) {
+            hasMore = false;
+          } else {
+            from += pageSize;
+            
+            // 다음 요청 전 잠시 대기 (API 과부하 방지)
+            if (hasMore) {
+              await new Promise(resolve => setTimeout(resolve, 1000)); // 1s 대기
+            }
+
+          }
+        } else {
+          hasMore = false;
+        }
+
+        // 안전장치: 너무 많은 데이터 방지 (최대 10,000건)
+        if (allData.length >= 10000) {
+          console.warn('Reached maximum data limit (10,000 records)');
+          hasMore = false;
+        }
+      }
+
+      setAllCrimes(allData);
+
+      // 반경 내 데이터 필터링
+      const filteredCrimes = allData.filter(crime => {
         const distance = calculateDistance(
           center.latitude, center.longitude,
           crime.latitude, crime.longitude
         );
         return distance <= center.radiusKm;
-      }) || [];
+      });
 
-      setCrimes(filteredCrimes)
-      console.log(`Fetched ${filteredCrimes.length} crimes within ${center.radiusKm}km`)
+      setCrimesInRadius(filteredCrimes);
+      console.log(`Fetched ${allData.length} crimes in bounding box, ${filteredCrimes.length} within ${center.radiusKm}km radius`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch crimes')
     } finally {
@@ -65,7 +123,7 @@ export const useCrimes = () => {
     }
   }
 
-  return { crimes, loading, error, fetchCrimes }
+  return { allCrimes, crimesInRadius, loading, error, fetchCrimes }
 }
 
 // 두 점 사이의 거리 계산 (Haversine formula)
