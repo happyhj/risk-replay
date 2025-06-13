@@ -59,7 +59,7 @@ const RiskReplayMap = () => {
   };
 
   // 데이터 가져오기 훅
-  const { allCrimes, crimesInRadius, loading, error, fetchCrimes } = useCrimes();
+  const { allCrimes, crimesInRadius, loading, error, loadingProgress, fetchCrimes } = useCrimes();
 
   // 시간 필터링된 범죄 데이터 (지도 표시용 - 모든 데이터)
   const filteredCrimes = React.useMemo(() => {
@@ -315,12 +315,12 @@ const RiskReplayMap = () => {
 
       {/* 범죄 상세정보 팝업 */}
       {selectedCrime && (
-        <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-30 bg-white rounded-lg shadow-2xl p-6 max-w-md w-full mx-4">
+        <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 z-30 bg-white dark:bg-gray-800 rounded-lg shadow-2xl p-6 max-w-md w-full mx-4">
           <div className="flex justify-between items-start mb-4">
-            <h2 className="text-xl font-bold">범죄 상세정보</h2>
+            <h2 className="text-xl font-bold text-gray-900 dark:text-white">범죄 상세정보</h2>
             <button
               onClick={() => setSelectedCrime(null)}
-              className="text-gray-400 hover:text-gray-600"
+              className="text-gray-400 hover:text-gray-600 dark:text-gray-300 dark:hover:text-gray-100"
             >
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -334,44 +334,52 @@ const RiskReplayMap = () => {
                 className="w-4 h-4 rounded-full"
                 style={{backgroundColor: `rgb(${(categoryColors[selectedCrime.risk_category as keyof typeof categoryColors] || [128, 128, 128]).join(',')})`}}
               />
-              <span className="font-medium">{selectedCrime.risk_category}</span>
+              <span className="font-medium text-gray-900 dark:text-white">{selectedCrime.risk_category}</span>
             </div>
             
-            <div className="grid grid-cols-2 gap-3 text-sm">
+            <div className="space-y-3">
+              {/* 범죄 카테고리 정보 */}
               <div>
-                <span className="text-gray-500">범죄 유형</span>
-                <p className="font-medium">{selectedCrime.offense_category}</p>
+                <span className="text-gray-500 dark:text-gray-400 text-sm">범죄 유형</span>
+                <p className="font-medium text-gray-900 dark:text-white">{selectedCrime.offense_category}</p>
+                {selectedCrime.offense_subcategory && (
+                  <p className="text-sm text-gray-600 dark:text-gray-300">세부 유형: {selectedCrime.offense_subcategory}</p>
+                )}
               </div>
-              <div>
-                <span className="text-gray-500">위험도</span>
-                <p className="font-medium text-red-600">{selectedCrime.risk_score.toFixed(2)}</p>
-              </div>
-              <div>
-                <span className="text-gray-500">발생 일시</span>
-                <p className="font-medium">{formatDateTime(selectedCrime.offense_datetime)}</p>
-              </div>
-              <div>
-                <span className="text-gray-500">도시</span>
-                <p className="font-medium capitalize">{selectedCrime.city}</p>
+              
+              {/* 기타 정보 그리드 */}
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <div>
+                  <span className="text-gray-500 dark:text-gray-400">위험도</span>
+                  <p className="font-medium text-red-600 dark:text-red-400">{selectedCrime.risk_score.toFixed(2)}</p>
+                </div>
+                <div>
+                  <span className="text-gray-500 dark:text-gray-400">도시</span>
+                  <p className="font-medium text-gray-900 dark:text-white capitalize">{selectedCrime.city}</p>
+                </div>
+                <div className="col-span-2">
+                  <span className="text-gray-500 dark:text-gray-400">발생 일시</span>
+                  <p className="font-medium text-gray-900 dark:text-white">{formatDateTime(selectedCrime.offense_datetime)}</p>
+                </div>
               </div>
             </div>
             
             <div>
-              <span className="text-gray-500 text-sm">위치</span>
-              <p className="font-medium">{selectedCrime.block_address || '주소 정보 없음'}</p>
+              <span className="text-gray-500 dark:text-gray-400 text-sm">위치</span>
+              <p className="font-medium text-gray-900 dark:text-white">{selectedCrime.block_address || '주소 정보 없음'}</p>
               {selectedCrime.neighborhood && (
-                <p className="text-sm text-gray-600">지역: {selectedCrime.neighborhood}</p>
+                <p className="text-sm text-gray-600 dark:text-gray-300">지역: {selectedCrime.neighborhood}</p>
               )}
               {selectedCrime.borough && (
-                <p className="text-sm text-gray-600">자치구: {selectedCrime.borough}</p>
+                <p className="text-sm text-gray-600 dark:text-gray-300">자치구: {selectedCrime.borough}</p>
               )}
-              <p className="text-xs text-gray-400 mt-1">
+              <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
                 좌표: {selectedCrime.latitude.toFixed(6)}, {selectedCrime.longitude.toFixed(6)}
               </p>
             </div>
             
-            <div className="pt-3 border-t">
-              <p className="text-xs text-gray-500">
+            <div className="pt-3 border-t border-gray-200 dark:border-gray-600">
+              <p className="text-xs text-gray-500 dark:text-gray-400">
                 ID: {selectedCrime.id}
               </p>
             </div>
@@ -380,16 +388,16 @@ const RiskReplayMap = () => {
       )}
 
       {/* 컨트롤 패널 */}
-      <div className="absolute top-4 left-4 z-10 bg-white rounded-lg shadow-lg p-4">
-        <h1 className="text-xl font-bold mb-4">Risk Replay</h1>
+      <div className="absolute top-4 left-4 z-10 bg-white dark:bg-gray-800 rounded-lg shadow-lg p-4">
+        <h1 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">Risk Replay</h1>
         
         {/* 도시 선택 */}
         <div className="mb-4">
-          <label className="block text-sm font-medium mb-2">도시 선택</label>
+          <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">도시 선택</label>
           <select 
             value={selectedCity}
             onChange={(e) => handleCityChange(e.target.value)}
-            className="w-full p-2 border rounded"
+            className="w-full p-2 border rounded bg-white dark:bg-gray-700 text-gray-900 dark:text-white border-gray-300 dark:border-gray-600"
           >
             <option value="seattle">시애틀</option>
             <option value="nyc">뉴욕</option>
@@ -398,13 +406,13 @@ const RiskReplayMap = () => {
 
         {/* 검색 반경 설정 */}
         <div className="mb-4">
-          <label className="block text-sm font-medium mb-2">
+          <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">
             검색 반경: {searchRadius}km
           </label>
           <input
             type="range"
             min="0.3"
-            max="3"
+            max="1"
             step="0.1"
             value={searchRadius}
             onChange={(e) => {
@@ -415,15 +423,15 @@ const RiskReplayMap = () => {
           />
           <div className="flex justify-between text-xs text-gray-500 mt-1">
             <span>0.3km</span>
-            <span>1.5km</span>
-            <span>3km</span>
+            <span>0.65km</span>
+            <span>1km</span>
           </div>
         </div>
 
         {/* 범례 */}
         <div className="mb-4">
-          <h3 className="text-sm font-medium mb-2">범죄 유형</h3>
-          <div className="space-y-1 text-xs">
+          <h3 className="text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">범죄 유형</h3>
+          <div className="space-y-1 text-xs text-gray-600 dark:text-gray-400">
             <div className="flex items-center">
               <div className="w-3 h-3 rounded-full mr-2" style={{backgroundColor: `rgb(${categoryColors.VIO.join(',')})`}}></div>
               폭력범죄
@@ -440,26 +448,55 @@ const RiskReplayMap = () => {
         </div>
 
         {/* 통계 */}
-        <div className="text-sm">
+        <div className="text-sm text-gray-700 dark:text-gray-300">
           {loading ? (
-            <div className="text-blue-600">데이터 로딩 중...</div>
+            <div className="space-y-2">
+              <div className="text-blue-600 dark:text-blue-400">
+                {loadingProgress.status}
+              </div>
+              <div className="space-y-1">
+                <div className="text-xs text-gray-600 dark:text-gray-400">
+                  현재: {loadingProgress.currentCount.toLocaleString()}건
+                </div>
+                {loadingProgress.isEstimating && loadingProgress.estimatedTotal > 0 && (
+                  <div className="text-xs text-gray-500 dark:text-gray-500">
+                    예상: ~{loadingProgress.estimatedTotal.toLocaleString()}건
+                  </div>
+                )}
+                {loadingProgress.currentPage > 0 && (
+                  <div className="text-xs text-gray-500 dark:text-gray-500">
+                    페이지: {loadingProgress.currentPage}
+                  </div>
+                )}
+                {loadingProgress.currentCount > 0 && loadingProgress.estimatedTotal > 0 && (
+                  <div className="w-full bg-gray-200 dark:bg-gray-600 rounded-full h-2">
+                    <div 
+                      className="bg-blue-500 h-2 rounded-full transition-all duration-300"
+                      style={{
+                        width: `${Math.min((loadingProgress.currentCount / loadingProgress.estimatedTotal) * 100, 100)}%`
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
           ) : error ? (
-            <div className="text-red-600">에러: {error}</div>
+            <div className="text-red-600 dark:text-red-400">에러: {error}</div>
           ) : allCrimes.length > 0 ? (
             <>
               <div className="space-y-1">
                 <div>반경 내: {filteredCrimesInRadius.length}건</div>
                 <div>전체: {filteredCrimes.length}건</div>
-                <div className="text-gray-500">검색 반경 {searchRadius}km</div>
+                <div className="text-gray-500 dark:text-gray-400">검색 반경 {searchRadius}km</div>
                 {!showAllTime && (
-                  <div className="text-gray-500">
+                  <div className="text-gray-500 dark:text-gray-400">
                     {String(selectedHour).padStart(2, '0')}:00 ±{timeRangeMinutes/2}분
                   </div>
                 )}
               </div>
             </>
           ) : (
-            <div className="text-gray-500">
+            <div className="text-gray-500 dark:text-gray-400">
               검색 버튼을 눌러 데이터를 가져오세요
             </div>
           )}
@@ -497,7 +534,7 @@ const RiskReplayMap = () => {
       </div>
 
       {/* 시간 필터 패널 - 우측 하단 컴팩트 */}
-      <div className="absolute bottom-4 right-4 z-10 bg-white rounded-lg shadow-lg p-3 w-80">
+      <div className="absolute bottom-4 right-4 z-10 bg-white dark:bg-gray-800 rounded-lg shadow-lg p-3 w-80">
         <div className="space-y-3">
           {/* 전체 표시 체크박스 */}
           <div className="flex items-center space-x-2">
@@ -508,7 +545,7 @@ const RiskReplayMap = () => {
               onChange={(e) => setShowAllTime(e.target.checked)}
               className="rounded"
             />
-            <label htmlFor="showAllTime" className="text-sm font-medium">
+            <label htmlFor="showAllTime" className="text-sm font-medium text-gray-700 dark:text-gray-300">
               전체 시간 표시
             </label>
           </div>
@@ -528,24 +565,24 @@ const RiskReplayMap = () => {
                   >
                     {isPlaying ? '⏸️ 정지' : '▶️ 재생'}
                   </button>
-                  <span className="text-xs text-gray-500">
+                  <span className="text-xs text-gray-500 dark:text-gray-400">
                     {isPlaying ? '24초 타임랩스 재생 중' : '24시간을 24초에'}
                   </span>
                 </div>
                 {/* 시간대 표시 */}
                 <div className="flex items-center space-x-2">
                   <span className="text-lg">{getTimeLabel(selectedHour).emoji}</span>
-                  <span className="text-sm font-medium">{getTimeLabel(selectedHour).label}</span>
+                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{getTimeLabel(selectedHour).label}</span>
                 </div>
               </div>
 
               {/* 시간 슬라이더 */}
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-sm font-medium">
+                  <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
                     시간: {String(selectedHour).padStart(2, '0')}:{String(Math.floor(selectedMinute)).padStart(2, '0')}
                   </label>
-                  <span className="text-xs text-gray-500">
+                  <span className="text-xs text-gray-500 dark:text-gray-400">
                     ±{timeRangeMinutes/2}분
                   </span>
                 </div>
@@ -572,7 +609,7 @@ const RiskReplayMap = () => {
 
               {/* 시간 범위 슬라이더 */}
               <div>
-                <label className="block text-sm font-medium mb-1">
+                <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">
                   범위: ±{timeRangeMinutes/2}분
                 </label>
                 <input
