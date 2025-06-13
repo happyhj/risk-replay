@@ -8,20 +8,26 @@ import { Map } from '@vis.gl/react-mapbox';
 
 import { useCrimes } from '../hooks/useCrimes';
 
-// 범죄 카테고리별 색상
-const categoryColors = {
-  'VIO': [255, 68, 68],    // 폭력 - 빨강
-  'SEX': [204, 0, 0],      // 성범죄 - 진한 빨강
-  'ROB': [255, 102, 0],    // 강도 - 주황
-  'BUR': [255, 153, 0],    // 침입절도 - 연한 주황
-  'THF': [255, 204, 0],    // 절도 - 노랑
-  'VEH': [255, 136, 0],    // 차량범죄 - 오렌지
-  'WPN': [255, 51, 102],   // 무기관련 - 분홍
-  'DRG': [153, 102, 255],  // 마약관련 - 보라
-  'FRD': [102, 153, 255],  // 사기범죄 - 파랑
-  'PUB': [153, 204, 255],  // 공공질서 - 연한 파랑
-  'OTH': [153, 153, 153]   // 기타 - 회색
-};
+// 범죄 카테고리 정보
+const crimeCategories = [
+  { code: 'VIO', name: '폭력범죄', color: [220, 53, 69] },   // Red
+  { code: 'SEX', name: '성범죄',  color: [176, 0, 96] },     // Magenta
+  { code: 'ROB', name: '강도',    color: [255, 128, 0] },    // Orange
+  { code: 'BUR', name: '침입절도', color: [255, 191, 0] },   // Amber
+  { code: 'THF', name: '절도',    color: [240, 221, 0] },    // Yellow
+  { code: 'VEH', name: '차량범죄', color: [0, 123, 255] },   // Vivid Blue
+  { code: 'WPN', name: '무기관련', color: [255, 0, 102] },   // Hot-Pink
+  { code: 'DRG', name: '마약관련', color: [131, 56, 236] },  // Violet
+  { code: 'FRD', name: '사기범죄', color: [0, 169, 157] },   // Teal
+  { code: 'PUB', name: '공공질서', color: [102, 178, 255] }, // Light Blue
+  { code: 'OTH', name: '기타',    color: [140, 140, 140] }   // Mid-Grey
+];
+
+// 호환성을 위한 색상 맵
+const categoryColors = crimeCategories.reduce((acc, cat) => {
+  acc[cat.code] = cat.color;
+  return acc;
+}, {} as Record<string, number[]>);
 
 const RiskReplayMap = () => {
   const [viewState, setViewState] = useState({
@@ -41,6 +47,9 @@ const RiskReplayMap = () => {
   const [selectedMinute, setSelectedMinute] = useState(0); // 0-59 (부드러운 재생용)
   const [timeRangeMinutes, setTimeRangeMinutes] = useState(60); // 10분-180분(3시간)
   const [isPlaying, setIsPlaying] = useState(false);
+  const [selectedCategories, setSelectedCategories] = useState<Set<string>>(
+    new Set(crimeCategories.map(cat => cat.code)) // 초기값: 모든 카테고리 선택
+  );
 
   // bounds 계산 함수
   const calculateBounds = () => {
@@ -61,63 +70,83 @@ const RiskReplayMap = () => {
   // 데이터 가져오기 훅
   const { allCrimes, crimesInRadius, loading, error, loadingProgress, fetchCrimes } = useCrimes();
 
-  // 시간 필터링된 범죄 데이터 (지도 표시용 - 모든 데이터)
+  // 시간 및 카테고리 필터링된 범죄 데이터 (지도 표시용 - 모든 데이터)
   const filteredCrimes = React.useMemo(() => {
-    if (showAllTime) return allCrimes;
+    let filtered = allCrimes;
+    
+    // 카테고리 필터링 (선택된 카테고리가 있을 때만)
+    if (selectedCategories.size > 0) {
+      filtered = filtered.filter(crime => selectedCategories.has(crime.risk_category));
+    }
+    
+    // 시간 필터링
+    if (!showAllTime) {
+      filtered = filtered.filter(crime => {
+        const crimeDate = new Date(crime.offense_datetime);
+        const crimeHour = crimeDate.getHours();
+        const crimeMinutes = crimeDate.getMinutes();
+        
+        // 선택된 시간을 분으로 변환 (selectedMinute 포함)
+        const selectedTotalMinutes = selectedHour * 60 + selectedMinute;
+        const crimeTotalMinutes = crimeHour * 60 + crimeMinutes;
+        
+        // 시간 범위 계산 (앞뒤로 timeRangeMinutes/2)
+        const halfRange = timeRangeMinutes / 2;
+        const startMinutes = selectedTotalMinutes - halfRange;
+        const endMinutes = selectedTotalMinutes + halfRange;
+        
+        // 24시간 경계 처리
+        if (startMinutes < 0) {
+          // 전날로 넘어가는 경우
+          return crimeTotalMinutes >= (1440 + startMinutes) || crimeTotalMinutes <= endMinutes;
+        } else if (endMinutes >= 1440) {
+          // 다음날로 넘어가는 경우
+          return crimeTotalMinutes >= startMinutes || crimeTotalMinutes <= (endMinutes - 1440);
+        } else {
+          return crimeTotalMinutes >= startMinutes && crimeTotalMinutes <= endMinutes;
+        }
+      });
+    }
+    
+    return filtered;
+  }, [allCrimes, selectedCategories, showAllTime, selectedHour, selectedMinute, timeRangeMinutes]);
 
-    return allCrimes.filter(crime => {
-      const crimeDate = new Date(crime.offense_datetime);
-      const crimeHour = crimeDate.getHours();
-      const crimeMinutes = crimeDate.getMinutes();
-      
-      // 선택된 시간을 분으로 변환 (selectedMinute 포함)
-      const selectedTotalMinutes = selectedHour * 60 + selectedMinute;
-      const crimeTotalMinutes = crimeHour * 60 + crimeMinutes;
-      
-      // 시간 범위 계산 (앞뒤로 timeRangeMinutes/2)
-      const halfRange = timeRangeMinutes / 2;
-      const startMinutes = selectedTotalMinutes - halfRange;
-      const endMinutes = selectedTotalMinutes + halfRange;
-      
-      // 24시간 경계 처리
-      if (startMinutes < 0) {
-        // 전날로 넘어가는 경우
-        return crimeTotalMinutes >= (1440 + startMinutes) || crimeTotalMinutes <= endMinutes;
-      } else if (endMinutes >= 1440) {
-        // 다음날로 넘어가는 경우
-        return crimeTotalMinutes >= startMinutes || crimeTotalMinutes <= (endMinutes - 1440);
-      } else {
-        return crimeTotalMinutes >= startMinutes && crimeTotalMinutes <= endMinutes;
-      }
-    });
-  }, [allCrimes, showAllTime, selectedHour, selectedMinute, timeRangeMinutes]);
-
-  // 반경 내 시간 필터링된 데이터 (통계용)
+  // 반경 내 시간 및 카테고리 필터링된 데이터 (통계용)
   const filteredCrimesInRadius = React.useMemo(() => {
-    if (showAllTime) return crimesInRadius;
-
-    return crimesInRadius.filter(crime => {
-      const crimeDate = new Date(crime.offense_datetime);
-      const crimeHour = crimeDate.getHours();
-      const crimeMinutes = crimeDate.getMinutes();
-      
-      // 선택된 시간을 분으로 변환 (selectedMinute 포함)
-      const selectedTotalMinutes = selectedHour * 60 + selectedMinute;
-      const crimeTotalMinutes = crimeHour * 60 + crimeMinutes;
-      
-      const halfRange = timeRangeMinutes / 2;
-      const startMinutes = selectedTotalMinutes - halfRange;
-      const endMinutes = selectedTotalMinutes + halfRange;
-      
-      if (startMinutes < 0) {
-        return crimeTotalMinutes >= (1440 + startMinutes) || crimeTotalMinutes <= endMinutes;
-      } else if (endMinutes >= 1440) {
-        return crimeTotalMinutes >= startMinutes || crimeTotalMinutes <= (endMinutes - 1440);
-      } else {
-        return crimeTotalMinutes >= startMinutes && crimeTotalMinutes <= endMinutes;
-      }
-    });
-  }, [crimesInRadius, showAllTime, selectedHour, selectedMinute, timeRangeMinutes]);
+    let filtered = crimesInRadius;
+    
+    // 카테고리 필터링 (선택된 카테고리가 있을 때만)
+    if (selectedCategories.size > 0) {
+      filtered = filtered.filter(crime => selectedCategories.has(crime.risk_category));
+    }
+    
+    // 시간 필터링
+    if (!showAllTime) {
+      filtered = filtered.filter(crime => {
+        const crimeDate = new Date(crime.offense_datetime);
+        const crimeHour = crimeDate.getHours();
+        const crimeMinutes = crimeDate.getMinutes();
+        
+        // 선택된 시간을 분으로 변환 (selectedMinute 포함)
+        const selectedTotalMinutes = selectedHour * 60 + selectedMinute;
+        const crimeTotalMinutes = crimeHour * 60 + crimeMinutes;
+        
+        const halfRange = timeRangeMinutes / 2;
+        const startMinutes = selectedTotalMinutes - halfRange;
+        const endMinutes = selectedTotalMinutes + halfRange;
+        
+        if (startMinutes < 0) {
+          return crimeTotalMinutes >= (1440 + startMinutes) || crimeTotalMinutes <= endMinutes;
+        } else if (endMinutes >= 1440) {
+          return crimeTotalMinutes >= startMinutes || crimeTotalMinutes <= (endMinutes - 1440);
+        } else {
+          return crimeTotalMinutes >= startMinutes && crimeTotalMinutes <= endMinutes;
+        }
+      });
+    }
+    
+    return filtered;
+  }, [crimesInRadius, selectedCategories, showAllTime, selectedHour, selectedMinute, timeRangeMinutes]);
 
   // 검색 버튼 핸들러
   const handleSearchThisArea = () => {
@@ -188,6 +217,29 @@ const RiskReplayMap = () => {
       }
     }
     setIsPlaying(!isPlaying);
+  };
+
+  // 카테고리 필터 핸들러
+  const toggleCategory = (categoryCode: string) => {
+    setSelectedCategories(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(categoryCode)) {
+        newSet.delete(categoryCode);
+      } else {
+        newSet.add(categoryCode);
+      }
+      return newSet;
+    });
+  };
+
+  const toggleAllCategories = () => {
+    if (selectedCategories.size === crimeCategories.length) {
+      // 모든 카테고리가 선택되어 있으면 모두 해제
+      setSelectedCategories(new Set());
+    } else {
+      // 일부만 선택되어 있으면 모두 선택
+      setSelectedCategories(new Set(crimeCategories.map(cat => cat.code)));
+    }
   };
 
   // 선택된 도시에 따라 뷰포트 변경
@@ -428,22 +480,47 @@ const RiskReplayMap = () => {
           </div>
         </div>
 
-        {/* 범례 */}
+        {/* 범죄 유형 필터 */}
         <div className="mb-4">
-          <h3 className="text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">범죄 유형</h3>
-          <div className="space-y-1 text-xs text-gray-600 dark:text-gray-400">
-            <div className="flex items-center">
-              <div className="w-3 h-3 rounded-full mr-2" style={{backgroundColor: `rgb(${categoryColors.VIO.join(',')})`}}></div>
-              폭력범죄
-            </div>
-            <div className="flex items-center">
-              <div className="w-3 h-3 rounded-full mr-2" style={{backgroundColor: `rgb(${categoryColors.THF.join(',')})`}}></div>
-              절도
-            </div>
-            <div className="flex items-center">
-              <div className="w-3 h-3 rounded-full mr-2" style={{backgroundColor: `rgb(${categoryColors.BUR.join(',')})`}}></div>
-              침입절도
-            </div>
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">범죄 유형</h3>
+            <button
+              onClick={toggleAllCategories}
+              className="text-xs text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300"
+            >
+              {selectedCategories.size === crimeCategories.length ? '모두 해제' : '모두 선택'}
+            </button>
+          </div>
+          <div className="text-xs mb-2">
+            {selectedCategories.size > 0 ? (
+              <span className="text-gray-500 dark:text-gray-400">
+                {selectedCategories.size}/{crimeCategories.length} 선택됨
+              </span>
+            ) : (
+              <span className="text-red-600 dark:text-red-400">
+                ⚠️ 카테고리를 선택하세요
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-1 text-xs max-h-32 overflow-y-auto">
+            {crimeCategories.map(category => (
+              <label
+                key={category.code}
+                className="flex items-center cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 p-1 rounded"
+              >
+                <input
+                  type="checkbox"
+                  checked={selectedCategories.has(category.code)}
+                  onChange={() => toggleCategory(category.code)}
+                  className="mr-2 w-3 h-3 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500 dark:focus:ring-blue-400"
+                />
+                <div 
+                  className="w-3 h-3 rounded-full mr-2 flex-shrink-0" 
+                  style={{backgroundColor: `rgb(${category.color.join(',')})`}}
+                />
+                <span className="text-gray-600 dark:text-gray-400 truncate">{category.name}</span>
+              </label>
+            ))}
           </div>
         </div>
 
@@ -488,6 +565,9 @@ const RiskReplayMap = () => {
                 <div>반경 내: {filteredCrimesInRadius.length}건</div>
                 <div>전체: {filteredCrimes.length}건</div>
                 <div className="text-gray-500 dark:text-gray-400">검색 반경 {searchRadius}km</div>
+                <div className="text-gray-500 dark:text-gray-400">
+                  카테고리: {selectedCategories.size}/{crimeCategories.length}개
+                </div>
                 {!showAllTime && (
                   <div className="text-gray-500 dark:text-gray-400">
                     {String(selectedHour).padStart(2, '0')}:00 ±{timeRangeMinutes/2}분
