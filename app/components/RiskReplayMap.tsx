@@ -57,6 +57,7 @@ const RiskReplayMap = () => {
     new Set(crimeCategories.map(cat => cat.code)) // 초기값: 모든 카테고리 선택
   );
   const [viewMode, setViewMode] = useState<'flat' | '2d-stack' | '3d-stack'>('flat');
+  const [radiusPreview, setRadiusPreview] = useState<{bucketId: string, radius: number} | null>(null);
 
   // 스택 모드일 때 카메라 각도 자동 조정
   React.useEffect(() => {
@@ -94,6 +95,7 @@ const RiskReplayMap = () => {
     pauseBucketLoading,
     resumeBucketLoading,
     renameBucket,
+    retryWithSmallerRadius,
     getAllCrimesFromBuckets
   } = useCrimeBuckets();
 
@@ -272,6 +274,15 @@ const RiskReplayMap = () => {
     setIsPlaying(!isPlaying);
   };
 
+  // 반경 미리보기 핸들러
+  const handleRadiusPreview = (bucketId: string, newRadius: number | null) => {
+    if (newRadius === null) {
+      setRadiusPreview(null);
+    } else {
+      setRadiusPreview({ bucketId, radius: newRadius });
+    }
+  };
+
   // 카테고리 필터 핸들러
   const toggleCategory = (categoryCode: string) => {
     setSelectedCategories(prev => {
@@ -423,6 +434,28 @@ const RiskReplayMap = () => {
     filled: true,
     stroked: true
   });
+
+  // 반경 미리보기 레이어
+  const radiusPreviewLayer = radiusPreview ? new SolidPolygonLayer({
+    id: 'radius-preview',
+    data: [
+      {
+        polygon: (() => {
+          const bucket = buckets.find(b => b.id === radiusPreview.bucketId);
+          if (!bucket) return [];
+          return generateCircle([bucket.center.longitude, bucket.center.latitude], radiusPreview.radius);
+        })()
+      }
+    ],
+    getPolygon: d => d.polygon,
+    getFillColor: [34, 197, 94, 80], // 녹색 반투명
+    getLineColor: [34, 197, 94, 200], // 녹색
+    getLineWidth: 3,
+    lineWidthMinPixels: 3,
+    pickable: false,
+    filled: true,
+    stroked: true
+  }) : null;
 
   // 날짜 포맷 함수
   const formatDateTime = (datetime: string) => {
@@ -729,6 +762,8 @@ const RiskReplayMap = () => {
         onBucketPause={pauseBucketLoading}
         onBucketResume={resumeBucketLoading}
         onBucketRename={renameBucket}
+        onBucketRetrySmaller={retryWithSmallerRadius}
+        onRadiusPreview={handleRadiusPreview}
       />
 
       {/* 지도 */}
@@ -772,6 +807,7 @@ const RiskReplayMap = () => {
               })
             )),
             radiusLayer,
+            ...(radiusPreviewLayer ? [radiusPreviewLayer] : []),
             crimeLayer
           ]}
           style={{ width: '100%', height: '100%' }}

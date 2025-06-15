@@ -257,6 +257,16 @@ export const useCrimeBuckets = () => {
         if (allData.length >= 20000) {
           console.warn(`Bucket ${bucketId}: Reached maximum data limit (20,000 records)`);
           hasMore = false;
+          
+          // 제한 도달 플래그 설정
+          setBuckets(prev => {
+            const newBuckets = new Map(prev);
+            const bucket = newBuckets.get(bucketId);
+            if (bucket) {
+              bucket.limitReached = true;
+            }
+            return newBuckets;
+          });
         }
       }
 
@@ -463,6 +473,97 @@ export const useCrimeBuckets = () => {
     });
   }, []);
 
+  // 더 작은 반경으로 재시도 (기존 버킷 대체)
+  const retryWithSmallerRadius = useCallback(async (bucketId: string, customRadius?: number) => {
+    const bucket = buckets.get(bucketId);
+    if (!bucket || !bucket.limitReached) {
+      return;
+    }
+
+    const newRadius = customRadius || Math.max(bucket.radiusKm - 0.1, 0.4); // 사용자 지정 또는 0.1km 감소, 최소 0.4km
+    if (newRadius >= bucket.radiusKm) {
+      console.warn('Cannot reduce radius further');
+      return;
+    }
+
+    console.log(`Retrying bucket ${bucketId} with smaller radius: ${bucket.radiusKm}km → ${newRadius}km`);
+
+    // 버킷 정보 저장
+    const bucketInfo = {
+      city: bucket.city,
+      center: bucket.center,
+      name: bucket.name.replace(/\s*\(\d+\.?\d*km\)$/, ''), // 기존 반경 표시 제거
+      newRadius
+    };
+
+    // 새 버킷 정보 준비
+    const newBucketId = uuidv4();
+    const usedColors = Array.from(buckets.values())
+      .filter(b => b.id !== bucketId) // 삭제될 버킷 제외
+      .map(b => b.color);
+    const color = getNextBucketColor(usedColors);
+    
+    // 반경을 위도/경도 차이로 변환
+    const latDelta = newRadius / 111;
+    const lngDelta = newRadius / (111 * Math.cos(bucketInfo.center.latitude * Math.PI / 180));
+
+    const bounds = {
+      minLat: bucketInfo.center.latitude - latDelta,
+      maxLat: bucketInfo.center.latitude + latDelta,
+      minLng: bucketInfo.center.longitude - lngDelta,
+      maxLng: bucketInfo.center.longitude + lngDelta
+    };
+
+    const bucketName = `${bucketInfo.name} (${newRadius}km)`;
+    const abortController = new AbortController();
+
+    const newBucket: DataBucket = {
+      id: newBucketId,
+      name: bucketName,
+      center: bucketInfo.center,
+      radiusKm: newRadius,
+      bounds,
+      city: bucketInfo.city,
+      data: [],
+      loadingProgress: {
+        currentCount: 0,
+        isEstimating: true,
+        estimatedTotal: 0,
+        currentPage: 0,
+        status: '검색 준비 중...'
+      },
+      status: 'loading',
+      createdAt: new Date(),
+      color,
+      abortController
+    };
+
+    // 기존 버킷 삭제하고 새 버킷 생성을 원자적으로 처리
+    setBuckets(prev => {
+      const newBuckets = new Map(prev);
+      
+      // 기존 버킷 삭제
+      const bucketToDelete = newBuckets.get(bucketId);
+      if (bucketToDelete?.abortController) {
+        bucketToDelete.abortController.abort();
+      }
+      pausingBucketsRef.current.delete(bucketId);
+      newBuckets.delete(bucketId);
+      
+      // 새 버킷 추가
+      newBuckets.set(newBucketId, newBucket);
+      
+      return newBuckets;
+    });
+
+    // 활성 버킷 업데이트
+    setActiveBucketId(newBucketId);
+
+    // 데이터 로딩 시작
+    loadBucketData(newBucketId, bucketInfo.city, bucketInfo.center, newRadius, bounds, abortController.signal);
+
+  }, [buckets, activeBucketId, setActiveBucketId]);
+
   // 모든 버킷의 데이터 합치기
   const getAllCrimesFromBuckets = useCallback((): Crime[] => {
     const allCrimes: Crime[] = [];
@@ -542,6 +643,7 @@ export const useCrimeBuckets = () => {
     pauseBucketLoading,
     resumeBucketLoading,
     renameBucket,
+    retryWithSmallerRadius,
     getAllCrimesFromBuckets
   };
 };

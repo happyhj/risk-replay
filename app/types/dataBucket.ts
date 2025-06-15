@@ -36,6 +36,7 @@ export interface DataBucket {
     allData: Crime[]; // 지금까지 로드된 데이터
   };
   queuePosition?: number; // 큐에서의 위치 (pending/paused 상태에서 사용)
+  limitReached?: boolean; // 20,000개 제한 도달 여부
 }
 
 // 두 영역이 겹치는지 확인

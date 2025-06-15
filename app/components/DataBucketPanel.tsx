@@ -11,6 +11,8 @@ interface DataBucketPanelProps {
   onBucketPause: (bucketId: string) => void;
   onBucketResume: (bucketId: string) => void;
   onBucketRename: (bucketId: string, newName: string) => void;
+  onBucketRetrySmaller: (bucketId: string, customRadius?: number) => void;
+  onRadiusPreview?: (bucketId: string, newRadius: number | null) => void;
 }
 
 export const DataBucketPanel: React.FC<DataBucketPanelProps> = ({
@@ -20,10 +22,14 @@ export const DataBucketPanel: React.FC<DataBucketPanelProps> = ({
   onBucketDelete,
   onBucketPause,
   onBucketResume,
-  onBucketRename
+  onBucketRename,
+  onBucketRetrySmaller,
+  onRadiusPreview
 }) => {
   const [editingBucketId, setEditingBucketId] = React.useState<string | null>(null);
   const [editingName, setEditingName] = React.useState('');
+  const [adjustingRadiusBucketId, setAdjustingRadiusBucketId] = React.useState<string | null>(null);
+  const [previewRadius, setPreviewRadius] = React.useState<number>(0);
 
   const handleRenameStart = (bucket: DataBucket) => {
     setEditingBucketId(bucket.id);
@@ -41,6 +47,38 @@ export const DataBucketPanel: React.FC<DataBucketPanelProps> = ({
   const handleRenameCancel = () => {
     setEditingBucketId(null);
     setEditingName('');
+  };
+
+  const handleRadiusAdjustStart = (bucket: DataBucket) => {
+    const maxRadius = Math.max(bucket.radiusKm - 0.1, 0.4);
+    setAdjustingRadiusBucketId(bucket.id);
+    setPreviewRadius(maxRadius);
+    if (onRadiusPreview) {
+      onRadiusPreview(bucket.id, maxRadius);
+    }
+  };
+
+  const handleRadiusAdjustCancel = () => {
+    if (adjustingRadiusBucketId && onRadiusPreview) {
+      onRadiusPreview(adjustingRadiusBucketId, null); // 미리보기 제거
+    }
+    setAdjustingRadiusBucketId(null);
+    setPreviewRadius(0);
+  };
+
+  const handleRadiusChange = (newRadius: number) => {
+    setPreviewRadius(newRadius);
+    if (adjustingRadiusBucketId && onRadiusPreview) {
+      onRadiusPreview(adjustingRadiusBucketId, newRadius);
+    }
+  };
+
+  const handleRadiusConfirm = () => {
+    if (adjustingRadiusBucketId) {
+      // 사용자가 선택한 반경으로 재시도
+      onBucketRetrySmaller(adjustingRadiusBucketId, previewRadius);
+      handleRadiusAdjustCancel();
+    }
   };
 
   if (buckets.length === 0) return null;
@@ -180,8 +218,70 @@ export const DataBucketPanel: React.FC<DataBucketPanelProps> = ({
               )}
               
               {bucket.status === 'completed' && (
-                <div className="text-green-600 dark:text-green-400">
-                  완료: {bucket.data.length.toLocaleString()}건
+                <>
+                  <div className="text-green-600 dark:text-green-400">
+                    완료: {bucket.data.length.toLocaleString()}건
+                  </div>
+                  {bucket.limitReached && (
+                    <div className="text-yellow-600 dark:text-yellow-400 text-xs">
+                      ⚠️ 20,000개 제한 도달
+                    </div>
+                  )}
+                </>
+              )}
+              
+              {/* 제한 도달 시 반경 조절 UI */}
+              {bucket.status === 'completed' && bucket.limitReached && bucket.radiusKm > 0.4 && (
+                <div className="mt-2">
+                  {adjustingRadiusBucketId === bucket.id ? (
+                    // 슬라이더 UI
+                    <div className="space-y-2">
+                      <div className="text-xs text-gray-600 dark:text-gray-400">
+                        새 반경: {previewRadius.toFixed(1)}km
+                      </div>
+                      <input
+                        type="range"
+                        min="0.4"
+                        max={bucket.radiusKm - 0.1}
+                        step="0.1"
+                        value={previewRadius}
+                        onChange={(e) => handleRadiusChange(Number(e.target.value))}
+                        className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-700"
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                      <div className="flex space-x-1">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRadiusConfirm();
+                          }}
+                          className="flex-1 px-2 py-1 text-xs bg-green-100 hover:bg-green-200 text-green-800 dark:bg-green-900 dark:hover:bg-green-800 dark:text-green-200 rounded"
+                        >
+                          재시도
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRadiusAdjustCancel();
+                          }}
+                          className="flex-1 px-2 py-1 text-xs bg-gray-100 hover:bg-gray-200 text-gray-800 dark:bg-gray-900 dark:hover:bg-gray-800 dark:text-gray-200 rounded"
+                        >
+                          취소
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    // 기본 버튼
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRadiusAdjustStart(bucket);
+                      }}
+                      className="w-full px-2 py-1 text-xs bg-yellow-100 hover:bg-yellow-200 text-yellow-800 dark:bg-yellow-900 dark:hover:bg-yellow-800 dark:text-yellow-200 rounded"
+                    >
+                      반경 조절하여 재시도
+                    </button>
+                  )}
                 </div>
               )}
               
