@@ -497,7 +497,55 @@ export const useCrimeBuckets = () => {
       newRadius
     };
 
-    // 기존 버킷 삭제
+    // 기존 버킷 삭제 및 새 버킷 생성을 동시에 처리
+    const newBucketId = uuidv4();
+    const usedColorsExcludingCurrent = Array.from(buckets.values())
+      .filter(b => b.id !== bucketId)
+      .map(b => b.color);
+    const color = getNextBucketColor(usedColorsExcludingCurrent);
+    
+    // 현재 로딩 중인 버킷이 있는지 확인 (삭제될 버킷 제외)
+    const isAnyLoading = Array.from(buckets.values())
+      .filter(b => b.id !== bucketId)
+      .some(b => b.status === 'loading');
+    const queuePosition = isAnyLoading ? Array.from(buckets.values()).filter(b => b.status === 'pending').length + 1 : undefined;
+    
+    // 새 반경으로 bounds 계산
+    const latDelta = bucketInfo.newRadius / 111;
+    const lngDelta = bucketInfo.newRadius / (111 * Math.cos(bucketInfo.center.latitude * Math.PI / 180));
+
+    const newBounds = {
+      minLat: bucketInfo.center.latitude - latDelta,
+      maxLat: bucketInfo.center.latitude + latDelta,
+      minLng: bucketInfo.center.longitude - lngDelta,
+      maxLng: bucketInfo.center.longitude + lngDelta
+    };
+
+    const abortController = isAnyLoading ? undefined : new AbortController();
+
+    const newBucket: DataBucket = {
+      id: newBucketId,
+      name: `${bucketInfo.name} (${bucketInfo.newRadius}km)`,
+      center: bucketInfo.center,
+      radiusKm: bucketInfo.newRadius,
+      bounds: newBounds,
+      city: bucketInfo.city,
+      data: [],
+      loadingProgress: {
+        currentCount: 0,
+        isEstimating: true,
+        estimatedTotal: 0,
+        currentPage: 0,
+        status: isAnyLoading ? '대기 중...' : '검색 준비 중...'
+      },
+      status: isAnyLoading ? 'pending' : 'loading',
+      createdAt: new Date(),
+      color,
+      abortController,
+      queuePosition
+    };
+
+    // 기존 버킷 삭제 + 새 버킷 추가
     setBuckets(prev => {
       const newBuckets = new Map(prev);
       const bucketToDelete = newBuckets.get(bucketId);
@@ -507,33 +555,25 @@ export const useCrimeBuckets = () => {
       }
       pausingBucketsRef.current.delete(bucketId);
       newBuckets.delete(bucketId);
+      newBuckets.set(newBucketId, newBucket);
       
       return newBuckets;
     });
 
-    // 활성 버킷이 삭제되는 경우 처리
-    if (activeBucketId === bucketId) {
-      setActiveBucketId(null);
-    }
+    // 새 버킷을 활성화
+    setActiveBucketId(newBucketId);
 
-    // 삭제 완료 후 큐 시스템을 통해 새 버킷 생성
-    setTimeout(async () => {
-      try {
-        const newBucketId = await createBucket(
-          bucketInfo.city, 
-          bucketInfo.center, 
-          bucketInfo.newRadius, 
-          `${bucketInfo.name} (${bucketInfo.newRadius}km)`
-        );
-        // 새 버킷을 활성화
-        if (newBucketId) {
-          setActiveBucketId(newBucketId);
-        }
-      } catch (error) {
-        console.error('Failed to create bucket with smaller radius:', error);
-        alert(error instanceof Error ? error.message : '새 영역 생성 실패');
-      }
-    }, 100); // 100ms 지연으로 상태 업데이트 완료 보장
+    // 로딩 중인 버킷이 없으면 즉시 시작
+    if (!isAnyLoading && abortController) {
+      loadBucketData(
+        newBucketId,
+        bucketInfo.city,
+        bucketInfo.center,
+        bucketInfo.newRadius,
+        newBounds,
+        abortController.signal
+      );
+    }
 
   }, [buckets, activeBucketId, setActiveBucketId, createBucket]);
 
