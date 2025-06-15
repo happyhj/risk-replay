@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase';
 import type { Crime } from '../lib/supabase';
 import type { DataBucket } from '../types/dataBucket';
 import { checkBoundsOverlap, getNextBucketColor } from '../types/dataBucket';
+import { getReadableAreaName, getUniqueAreaName } from '../utils/geocoding';
 
 export const useCrimeBuckets = () => {
   const [buckets, setBuckets] = useState<Map<string, DataBucket>>(new Map());
@@ -69,7 +70,24 @@ export const useCrimeBuckets = () => {
       maxLng: center.longitude + lngDelta
     };
 
-    const bucketName = name || `영역 ${buckets.size + 1}`;
+    // 지역명 자동 생성 (name이 제공되지 않은 경우)
+    let bucketName = name;
+    if (!bucketName) {
+      try {
+        const areaName = await getReadableAreaName(center.latitude, center.longitude, radiusKm, {
+          includeDirection: true // 방향 정보 포함
+        });
+        const existingNames = Array.from(buckets.values()).map(b => b.name);
+        bucketName = getUniqueAreaName(areaName, existingNames);
+      } catch (error) {
+        console.error('Failed to get area name:', error);
+        // 폴백: 좌표 기반 이름
+        const fallbackName = `${center.latitude.toFixed(3)}, ${center.longitude.toFixed(3)} (${radiusKm}km)`;
+        const existingNames = Array.from(buckets.values()).map(b => b.name);
+        bucketName = getUniqueAreaName(fallbackName, existingNames);
+      }
+    }
+    
     const abortController = new AbortController();
 
     // 현재 로딩 중인 버킷이 있는지 확인
