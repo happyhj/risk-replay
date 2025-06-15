@@ -22,6 +22,8 @@ const crimeCategories = [
   { code: 'WPN', name: '무기관련', color: [255, 0, 102] },   // Hot-Pink
   { code: 'DRG', name: '마약관련', color: [131, 56, 236] },  // Violet
   { code: 'FRD', name: '사기범죄', color: [0, 169, 157] },   // Teal
+  { code: 'DUI', name: '음주운전', color: [0, 128, 0] },     // Green
+  { code: 'VAN', name: '반달리즘', color: [139, 69, 19] },   // Saddle Brown
   { code: 'PUB', name: '공공질서', color: [102, 178, 255] }, // Light Blue
   { code: 'OTH', name: '기타',    color: [140, 140, 140] }   // Mid-Grey
 ];
