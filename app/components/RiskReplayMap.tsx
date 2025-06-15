@@ -45,7 +45,6 @@ const RiskReplayMap = () => {
   });
 
   const [selectedCity, setSelectedCity] = useState('seattle');
-  const [viewportChanged, setViewportChanged] = useState(false);
   const [selectedCrime, setSelectedCrime] = useState<any>(null);
   const [searchRadius, setSearchRadius] = useState(0.7); // km (기본값 0.7km)
   const [showAllTime, setShowAllTime] = useState(true);
@@ -69,21 +68,6 @@ const RiskReplayMap = () => {
     }
   }, [viewMode]);
 
-  // bounds 계산 함수
-  const calculateBounds = () => {
-    const { longitude, latitude, zoom } = viewState;
-    
-    // 줌 레벨에 따른 대략적인 범위 계산
-    const latRange = 180 / Math.pow(2, zoom) * 2;
-    const lngRange = 360 / Math.pow(2, zoom) * 3;
-    
-    return {
-      minLat: latitude - latRange / 2,
-      maxLat: latitude + latRange / 2,
-      minLng: longitude - lngRange / 2,
-      maxLng: longitude + lngRange / 2
-    };
-  };
 
   // 데이터 버킷 관리 훅
   const {
@@ -100,8 +84,6 @@ const RiskReplayMap = () => {
     getAllCrimesFromBuckets
   } = useCrimeBuckets();
 
-  // 현재 활성 버킷
-  const activeBucket = buckets.find(b => b.id === activeBucketId);
   const allCrimes = getAllCrimesFromBuckets(showBoundingBoxes); // showBoundingBoxes에 따라 다른 데이터
   const loading = buckets.some(b => b.status === 'loading');
   
@@ -155,46 +137,6 @@ const RiskReplayMap = () => {
     return filtered;
   }, [allCrimes, selectedCategories, showAllTime, selectedHour, selectedMinute, timeRangeMinutes]);
 
-  // 활성 버킷의 시간 및 카테고리 필터링된 데이터 (통계용)
-  const filteredCrimesInActiveBucket = React.useMemo(() => {
-    if (!activeBucket || activeBucket.status !== 'completed') return [];
-    
-    // showBoundingBoxes에 따라 다른 데이터 사용
-    const sourceData = showBoundingBoxes ? (activeBucket.rawData || activeBucket.data) : activeBucket.data;
-    let filtered = sourceData;
-    
-    // 카테고리 필터링 (선택된 카테고리가 있을 때만)
-    if (selectedCategories.size > 0) {
-      filtered = filtered.filter(crime => selectedCategories.has(crime.risk_category));
-    }
-    
-    // 시간 필터링
-    if (!showAllTime) {
-      filtered = filtered.filter(crime => {
-        const crimeDate = new Date(crime.offense_datetime);
-        const crimeHour = crimeDate.getHours();
-        const crimeMinutes = crimeDate.getMinutes();
-        
-        // 선택된 시간을 분으로 변환 (selectedMinute 포함)
-        const selectedTotalMinutes = selectedHour * 60 + selectedMinute;
-        const crimeTotalMinutes = crimeHour * 60 + crimeMinutes;
-        
-        const halfRange = timeRangeMinutes / 2;
-        const startMinutes = selectedTotalMinutes - halfRange;
-        const endMinutes = selectedTotalMinutes + halfRange;
-        
-        if (startMinutes < 0) {
-          return crimeTotalMinutes >= (1440 + startMinutes) || crimeTotalMinutes <= endMinutes;
-        } else if (endMinutes >= 1440) {
-          return crimeTotalMinutes >= startMinutes || crimeTotalMinutes <= (endMinutes - 1440);
-        } else {
-          return crimeTotalMinutes >= startMinutes && crimeTotalMinutes <= endMinutes;
-        }
-      });
-    }
-    
-    return filtered;
-  }, [activeBucket, selectedCategories, showAllTime, selectedHour, selectedMinute, timeRangeMinutes, showBoundingBoxes]);
 
   // 검색 버튼 핸들러
   const handleSearchThisArea = async () => {
@@ -212,7 +154,6 @@ const RiskReplayMap = () => {
     try {
       const isCurrentlyLoading = buckets.some(b => b.status === 'loading');
       await createBucket(selectedCity, center, searchRadius);
-      setViewportChanged(false);
       
       // 큐에 추가되었다는 피드백
       if (isCurrentlyLoading) {
@@ -224,10 +165,6 @@ const RiskReplayMap = () => {
     }
   };
 
-  // 뷰포트 변경 감지
-  useEffect(() => {
-    setViewportChanged(true);
-  }, [viewState]);
 
   // 시간대별 레이블과 이모지
   const getTimeLabel = (hour: number) => {
@@ -558,20 +495,51 @@ const RiskReplayMap = () => {
 
   return (
     <div className="w-full h-screen relative overflow-hidden">
-      {/* 검색 버튼 */}
-      {viewportChanged && (
-        <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-20">
+      {/* 도시 선택 - 우측 상단 */}
+      <div className="absolute top-4 right-4 z-20">
+        <select 
+          value={selectedCity}
+          onChange={(e) => handleCityChange(e.target.value)}
+          className="bg-white dark:bg-gray-800 text-gray-900 dark:text-white border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm font-medium shadow-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+          <option value="seattle">🏙️ 시애틀</option>
+          <option value="nyc">🗽 뉴욕</option>
+        </select>
+      </div>
+
+      {/* 영역 추가 컨트롤 바 - 중앙 상단 */}
+      <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-20">
+        <div className="bg-white dark:bg-gray-800 rounded-lg shadow-lg p-3 flex items-center space-x-4">
+          {/* 검색 반경 슬라이더 */}
+          <div className="flex items-center space-x-2">
+            <span className="text-sm font-medium text-gray-700 dark:text-gray-300 whitespace-nowrap">
+              반경: {searchRadius}km
+            </span>
+            <input
+              type="range"
+              min="0.4"
+              max="1"
+              step="0.1"
+              value={searchRadius}
+              onChange={(e) => {
+                setSearchRadius(Number(e.target.value));
+              }}
+              className="w-24 accent-blue-500"
+            />
+          </div>
+          
+          {/* 새 영역 추가 버튼 */}
           <button
             onClick={handleSearchThisArea}
-            className="bg-white hover:bg-gray-100 text-gray-800 font-medium py-2 px-4 rounded-lg shadow-lg flex items-center space-x-2"
+            className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg flex items-center space-x-2 transition-colors"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
             </svg>
-            <span>{loading ? '새 영역 추가 (대기열에 추가)' : '새 영역 추가'}</span>
+            <span className="whitespace-nowrap">{loading ? '대기열 추가' : '새 영역 추가'}</span>
           </button>
         </div>
-      )}
+      </div>
 
       {/* 범죄 상세정보 팝업 */}
       {selectedCrime && (
@@ -647,89 +615,36 @@ const RiskReplayMap = () => {
         </div>
       )}
 
-      {/* 컨트롤 패널 */}
-      <div className="absolute top-4 left-4 z-10 bg-white dark:bg-gray-800 rounded-lg shadow-lg p-4">
-        <h1 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">Risk Replay</h1>
-        
-        {/* 도시 선택 */}
-        <div className="mb-4">
-          <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">도시 선택</label>
-          <select 
-            value={selectedCity}
-            onChange={(e) => handleCityChange(e.target.value)}
-            className="w-full p-2 border rounded bg-white dark:bg-gray-700 text-gray-900 dark:text-white border-gray-300 dark:border-gray-600"
-          >
-            <option value="seattle">시애틀</option>
-            <option value="nyc">뉴욕</option>
-          </select>
-        </div>
+      {/* 시각화 및 필터 패널 */}
+      <div className="absolute top-4 left-4 z-10 bg-white dark:bg-gray-800 rounded-lg shadow-lg p-3 w-72">
+        <h1 className="text-base font-bold mb-2 text-gray-900 dark:text-white">필터 & 시각화</h1>
 
-        {/* 검색 반경 설정 */}
-        <div className="mb-4">
-          <label className="block text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">
-            검색 반경: {searchRadius}km
-          </label>
-          <input
-            type="range"
-            min="0.4"
-            max="1"
-            step="0.1"
-            value={searchRadius}
-            onChange={(e) => {
-              setSearchRadius(Number(e.target.value));
-              setViewportChanged(true);
-            }}
-            className="w-full"
-          />
-          <div className="flex justify-between text-xs text-gray-500 mt-1">
-            <span>0.4km</span>
-            <span>0.7km</span>
-            <span>1km</span>
-          </div>
-        </div>
-
-        {/* 시각화 모드 선택 */}
-        <div className="mb-4">
+        {/* 시각화 모드 선택 - 컴팩트 */}
+        <div className="mb-3">
           <h3 className="text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">시각화 모드</h3>
-          <div className="space-y-1">
-            <label className="flex items-center cursor-pointer">
-              <input
-                type="radio"
-                name="viewMode"
-                value="flat"
-                checked={viewMode === 'flat'}
-                onChange={(e) => setViewMode(e.target.value as 'flat' | '2d-stack' | '3d-stack')}
-                className="mr-2 text-blue-600"
-              />
-              <span className="text-sm text-gray-600 dark:text-gray-400">평면 보기</span>
-            </label>
-            <label className="flex items-center cursor-pointer">
-              <input
-                type="radio"
-                name="viewMode"
-                value="2d-stack"
-                checked={viewMode === '2d-stack'}
-                onChange={(e) => setViewMode(e.target.value as 'flat' | '2d-stack' | '3d-stack')}
-                className="mr-2 text-blue-600"
-              />
-              <span className="text-sm text-gray-600 dark:text-gray-400">2D 스택 보기</span>
-            </label>
-            <label className="flex items-center cursor-pointer">
-              <input
-                type="radio"
-                name="viewMode"
-                value="3d-stack"
-                checked={viewMode === '3d-stack'}
-                onChange={(e) => setViewMode(e.target.value as 'flat' | '2d-stack' | '3d-stack')}
-                className="mr-2 text-blue-600"
-              />
-              <span className="text-sm text-gray-600 dark:text-gray-400">3D 구체 스택</span>
-            </label>
+          <div className="flex flex-wrap gap-2">
+            {[
+              { value: 'flat', label: '평면' },
+              { value: '2d-stack', label: '2D스택' },
+              { value: '3d-stack', label: '3D구체' }
+            ].map((mode) => (
+              <label key={mode.value} className="flex items-center cursor-pointer">
+                <input
+                  type="radio"
+                  name="viewMode"
+                  value={mode.value}
+                  checked={viewMode === mode.value}
+                  onChange={(e) => setViewMode(e.target.value as 'flat' | '2d-stack' | '3d-stack')}
+                  className="mr-1 text-blue-600"
+                />
+                <span className="text-xs text-gray-600 dark:text-gray-400">{mode.label}</span>
+              </label>
+            ))}
           </div>
         </div>
 
-        {/* bounding box 및 전체 데이터 표시 토글 */}
-        <div className="mb-4">
+        {/* bounding box 토글 - 컴팩트 */}
+        <div className="mb-3">
           <label className="flex items-center cursor-pointer">
             <input
               type="checkbox"
@@ -737,19 +652,18 @@ const RiskReplayMap = () => {
               onChange={(e) => setShowBoundingBoxes(e.target.checked)}
               className="mr-2 text-blue-600"
             />
-            <span className="text-sm text-gray-600 dark:text-gray-400">검사 영역 및 전체 데이터 표시</span>
+            <div>
+              <span className="text-sm text-gray-600 dark:text-gray-400">영역 경계 표시</span>
+              <div className="text-xs text-gray-500 dark:text-gray-500">
+                {showBoundingBoxes ? '사각형 + 전체 데이터' : '원형 + 반경 내 데이터'}
+              </div>
+            </div>
           </label>
-          <div className="text-xs text-gray-500 dark:text-gray-500 mt-1 ml-6">
-            {showBoundingBoxes 
-              ? '사각형 영역과 수집된 모든 데이터를 표시합니다'
-              : '원형 반경 내 데이터만 표시합니다'
-            }
-          </div>
         </div>
 
-        {/* 범죄 유형 필터 */}
-        <div className="mb-4">
-          <div className="flex items-center justify-between mb-2">
+        {/* 범죄 유형 필터 - 컴팩트 */}
+        <div className="mb-3">
+          <div className="flex items-center justify-between mb-1">
             <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">범죄 유형</h3>
             <button
               onClick={toggleAllCategories}
@@ -758,18 +672,10 @@ const RiskReplayMap = () => {
               {selectedCategories.size === crimeCategories.length ? '모두 해제' : '모두 선택'}
             </button>
           </div>
-          <div className="text-xs mb-2">
-            {selectedCategories.size > 0 ? (
-              <span className="text-gray-500 dark:text-gray-400">
-                {selectedCategories.size}/{crimeCategories.length} 선택됨
-              </span>
-            ) : (
-              <span className="text-red-600 dark:text-red-400">
-                ⚠️ 카테고리를 선택하세요
-              </span>
-            )}
+          <div className="text-xs mb-1 text-gray-500 dark:text-gray-400">
+            {selectedCategories.size}/{crimeCategories.length}개 선택됨
           </div>
-          <div className="grid grid-cols-2 gap-1 text-xs max-h-32 overflow-y-auto">
+          <div className="grid grid-cols-2 gap-1 text-xs max-h-28 overflow-y-auto">
             {crimeCategories.map(category => (
               <label
                 key={category.code}
@@ -779,71 +685,24 @@ const RiskReplayMap = () => {
                   type="checkbox"
                   checked={selectedCategories.has(category.code)}
                   onChange={() => toggleCategory(category.code)}
-                  className="mr-2 w-3 h-3 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500 dark:focus:ring-blue-400"
+                  className="mr-1 w-3 h-3 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500 dark:focus:ring-blue-400"
                 />
                 <div 
-                  className="w-3 h-3 rounded-full mr-2 flex-shrink-0" 
+                  className="w-2 h-2 rounded-full mr-1 flex-shrink-0" 
                   style={{backgroundColor: `rgb(${category.color.join(',')})`}}
                 />
-                <span className="text-gray-600 dark:text-gray-400 truncate">{category.name}</span>
+                <span className="text-gray-600 dark:text-gray-400 truncate text-xs">{category.name}</span>
               </label>
             ))}
           </div>
         </div>
 
-        {/* 통계 */}
-        <div className="text-sm text-gray-700 dark:text-gray-300">
-          {buckets.length > 0 ? (
-            <>
-              <div className="space-y-1">
-                <div>활성 영역: {buckets.length}개</div>
-                {activeBucket && activeBucket.status === 'completed' && (
-                  <>
-                    <div>현재 영역: {filteredCrimesInActiveBucket.length}건 
-                      <span className="text-xs text-gray-500 dark:text-gray-400">
-                        ({showBoundingBoxes ? '전체' : '반경 내'})
-                      </span>
-                    </div>
-                    <div>모든 영역: {filteredCrimes.length}건</div>
-                    {showBoundingBoxes && activeBucket.data && activeBucket.rawData && (
-                      <div className="text-xs text-gray-500 dark:text-gray-400">
-                        반경 내: {activeBucket.data.length}건 / 전체: {activeBucket.rawData.length}건
-                      </div>
-                    )}
-                  </>
-                )}
-                <div className="text-gray-500 dark:text-gray-400">검색 반경 {searchRadius}km</div>
-                <div className="text-gray-500 dark:text-gray-400">
-                  카테고리: {selectedCategories.size}/{crimeCategories.length}개
-                </div>
-                <div className="text-gray-500 dark:text-gray-400">
-                  모드: {viewMode === 'flat' ? '평면' : viewMode === '2d-stack' ? '2D 스택' : '3D 구체'}
-                </div>
-                {!showAllTime && (
-                  <div className="text-gray-500 dark:text-gray-400">
-                    {String(selectedHour).padStart(2, '0')}:00 ±{timeRangeMinutes/2}분
-                  </div>
-                )}
-              </div>
-            </>
-          ) : (
-            <div className="text-gray-500 dark:text-gray-400">
-              + 버튼을 눌러 새 영역을 추가하세요
-            </div>
-          )}
-        </div>
-        
-        {/* 초기 검색 버튼 */}
-        {buckets.length === 0 && !loading && (
-          <button
-            onClick={handleSearchThisArea}
-            className="mt-3 w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded flex items-center justify-center space-x-2"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-            </svg>
-            <span>새 영역 추가</span>
-          </button>
+        {/* 간소한 상태 정보 */}
+        {buckets.length > 0 && (
+          <div className="text-xs text-gray-500 dark:text-gray-400 pt-3 border-t border-gray-200 dark:border-gray-600">
+            <div>전체 데이터: {filteredCrimes.length}건</div>
+            <div>카테고리: {selectedCategories.size}/{crimeCategories.length}개 선택</div>
+          </div>
         )}
       </div>
 
