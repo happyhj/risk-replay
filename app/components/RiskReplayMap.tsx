@@ -507,37 +507,34 @@ const RiskReplayMap = () => {
         </select>
       </div>
 
-      {/* 영역 추가 컨트롤 바 - 중앙 상단 */}
+      {/* 영역 추가 컨트롤 바 - 중앙 상단 (세로 스택) */}
       <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-20">
-        <div className="bg-white dark:bg-gray-800 rounded-lg shadow-lg p-3 flex items-center space-x-4">
-          {/* 검색 반경 슬라이더 */}
-          <div className="flex items-center space-x-2">
-            <span className="text-sm font-medium text-gray-700 dark:text-gray-300 whitespace-nowrap">
-              반경: {searchRadius}km
-            </span>
-            <input
-              type="range"
-              min="0.4"
-              max="1"
-              step="0.1"
-              value={searchRadius}
-              onChange={(e) => {
-                setSearchRadius(Number(e.target.value));
-              }}
-              className="w-24 accent-blue-500"
-            />
-          </div>
-          
-          {/* 새 영역 추가 버튼 */}
+        <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-2 flex flex-col space-y-2">
+          {/* 새 영역 추가 버튼 (반경 정보 통합) */}
           <button
             onClick={handleSearchThisArea}
-            className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg flex items-center space-x-2 transition-colors"
+            className="border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 font-medium py-2 px-3 rounded flex items-center justify-center space-x-2 transition-colors"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
             </svg>
-            <span className="whitespace-nowrap">{loading ? '대기열 추가' : '새 영역 추가'}</span>
+            <span className="text-sm">
+              {loading ? '대기열 추가' : '추가'} ({searchRadius}km)
+            </span>
           </button>
+          
+          {/* 검색 반경 슬라이더 */}
+          <input
+            type="range"
+            min="0.4"
+            max="1"
+            step="0.1"
+            value={searchRadius}
+            onChange={(e) => {
+              setSearchRadius(Number(e.target.value));
+            }}
+            className="w-full accent-blue-500"
+          />
         </div>
       </div>
 
