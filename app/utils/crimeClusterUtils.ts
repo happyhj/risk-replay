@@ -83,7 +83,8 @@ export function calculateStackPositions(cluster: any[], stackHeightMeters: numbe
     const elevation = (index * stackHeightMeters) + sphereRadius;
     
     if (index < 5 || index === sorted.length - 1) {
-      console.log(`    Stack ${index}: elev=${elevation.toFixed(1)}m, id=${crime.id}`);
+      // 주의: crime.id는 항상 null임
+      console.log(`    Stack ${index}: elev=${elevation.toFixed(1)}m, lat=${crime.latitude.toFixed(6)}, lng=${crime.longitude.toFixed(6)}`);
     }
     
     return {

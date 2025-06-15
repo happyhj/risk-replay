@@ -9,9 +9,10 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey)
 
 // 타입 정의
 export interface Crime {
-  id: string
+  id: string  // 주의: 현재 데이터베이스에서 id는 항상 null로 반환됨
   risk_category: string
   offense_category: string
+  offense_subcategory?: string
   offense_datetime: string
   latitude: number
   longitude: number
