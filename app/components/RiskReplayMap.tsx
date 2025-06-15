@@ -58,6 +58,7 @@ const RiskReplayMap = () => {
   );
   const [viewMode, setViewMode] = useState<'flat' | '2d-stack' | '3d-stack'>('flat');
   const [radiusPreview, setRadiusPreview] = useState<{bucketId: string, radius: number} | null>(null);
+  const [showBoundingBoxes, setShowBoundingBoxes] = useState(true); // bounding box 표시 여부
 
   // 스택 모드일 때 카메라 각도 자동 조정
   React.useEffect(() => {
@@ -101,7 +102,7 @@ const RiskReplayMap = () => {
 
   // 현재 활성 버킷
   const activeBucket = buckets.find(b => b.id === activeBucketId);
-  const allCrimes = getAllCrimesFromBuckets();
+  const allCrimes = getAllCrimesFromBuckets(showBoundingBoxes); // showBoundingBoxes에 따라 다른 데이터
   const loading = buckets.some(b => b.status === 'loading');
   
   // 디버깅
@@ -158,7 +159,9 @@ const RiskReplayMap = () => {
   const filteredCrimesInActiveBucket = React.useMemo(() => {
     if (!activeBucket || activeBucket.status !== 'completed') return [];
     
-    let filtered = activeBucket.data;
+    // showBoundingBoxes에 따라 다른 데이터 사용
+    const sourceData = showBoundingBoxes ? (activeBucket.rawData || activeBucket.data) : activeBucket.data;
+    let filtered = sourceData;
     
     // 카테고리 필터링 (선택된 카테고리가 있을 때만)
     if (selectedCategories.size > 0) {
@@ -191,7 +194,7 @@ const RiskReplayMap = () => {
     }
     
     return filtered;
-  }, [activeBucket, selectedCategories, showAllTime, selectedHour, selectedMinute, timeRangeMinutes]);
+  }, [activeBucket, selectedCategories, showAllTime, selectedHour, selectedMinute, timeRangeMinutes, showBoundingBoxes]);
 
   // 검색 버튼 핸들러
   const handleSearchThisArea = async () => {
@@ -207,8 +210,15 @@ const RiskReplayMap = () => {
     }
     
     try {
+      const isCurrentlyLoading = buckets.some(b => b.status === 'loading');
       await createBucket(selectedCity, center, searchRadius);
       setViewportChanged(false);
+      
+      // 큐에 추가되었다는 피드백
+      if (isCurrentlyLoading) {
+        // 간단한 알림 (나중에 토스트로 교체 가능)
+        console.log('새 영역이 대기열에 추가되었습니다.');
+      }
     } catch (error) {
       alert(error instanceof Error ? error.message : '영역 생성 실패');
     }
@@ -457,6 +467,48 @@ const RiskReplayMap = () => {
     stroked: true
   }) : null;
 
+  // bounding box 생성 함수
+  const generateBoundingBox = (bounds: { minLat: number; maxLat: number; minLng: number; maxLng: number }) => {
+    return [[
+      [bounds.minLng, bounds.minLat],
+      [bounds.maxLng, bounds.minLat],
+      [bounds.maxLng, bounds.maxLat],
+      [bounds.minLng, bounds.maxLat],
+      [bounds.minLng, bounds.minLat]
+    ]];
+  };
+
+
+  // 새 영역의 bounding box 미리보기 레이어
+  const newAreaBoundingBoxLayer = showBoundingBoxes ? new SolidPolygonLayer({
+    id: 'new-area-bounding-box',
+    data: [{
+      polygon: (() => {
+        // 현재 뷰포트 중심에서 검색 반경의 bounding box 계산
+        const latDelta = searchRadius / 111;
+        const lngDelta = searchRadius / (111 * Math.cos(viewState.latitude * Math.PI / 180));
+        
+        const bounds = {
+          minLat: viewState.latitude - latDelta,
+          maxLat: viewState.latitude + latDelta,
+          minLng: viewState.longitude - lngDelta,
+          maxLng: viewState.longitude + lngDelta
+        };
+        
+        return generateBoundingBox(bounds);
+      })()
+    }],
+    getPolygon: d => d.polygon,
+    getFillColor: [100, 100, 255, 30], // 파란색 반투명
+    getLineColor: [100, 100, 255, 150], // 파란색
+    getLineWidth: 2,
+    lineWidthMinPixels: 2,
+    pickable: false,
+    filled: true,
+    stroked: true,
+    lineDashArray: [10, 5] // 긴 점선
+  }) : null;
+
   // 날짜 포맷 함수
   const formatDateTime = (datetime: string) => {
     const date = new Date(datetime);
@@ -479,6 +531,31 @@ const RiskReplayMap = () => {
     ] : [128, 128, 128];
   };
 
+  // 기존 영역들의 bounding box 레이어들
+  const boundingBoxLayers = buckets.map(bucket => 
+    new SolidPolygonLayer({
+      id: `bounding-box-${bucket.id}`,
+      data: [{
+        polygon: generateBoundingBox(bucket.bounds)
+      }],
+      getPolygon: d => d.polygon,
+      getFillColor: [
+        ...hexToRgb(bucket.color),
+        20 // 매우 연한 투명도
+      ],
+      getLineColor: [
+        ...hexToRgb(bucket.color),
+        80 // 연한 경계선
+      ],
+      getLineWidth: 1,
+      lineWidthMinPixels: 1,
+      pickable: false,
+      filled: true,
+      stroked: true,
+      lineDashArray: [5, 5] // 점선
+    })
+  );
+
   return (
     <div className="w-full h-screen relative overflow-hidden">
       {/* 검색 버튼 */}
@@ -487,12 +564,11 @@ const RiskReplayMap = () => {
           <button
             onClick={handleSearchThisArea}
             className="bg-white hover:bg-gray-100 text-gray-800 font-medium py-2 px-4 rounded-lg shadow-lg flex items-center space-x-2"
-            disabled={loading}
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
             </svg>
-            <span>{loading ? '영역 추가 중...' : '새 영역 추가'}</span>
+            <span>{loading ? '새 영역 추가 (대기열에 추가)' : '새 영역 추가'}</span>
           </button>
         </div>
       )}
@@ -652,6 +728,25 @@ const RiskReplayMap = () => {
           </div>
         </div>
 
+        {/* bounding box 및 전체 데이터 표시 토글 */}
+        <div className="mb-4">
+          <label className="flex items-center cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showBoundingBoxes}
+              onChange={(e) => setShowBoundingBoxes(e.target.checked)}
+              className="mr-2 text-blue-600"
+            />
+            <span className="text-sm text-gray-600 dark:text-gray-400">검사 영역 및 전체 데이터 표시</span>
+          </label>
+          <div className="text-xs text-gray-500 dark:text-gray-500 mt-1 ml-6">
+            {showBoundingBoxes 
+              ? '사각형 영역과 수집된 모든 데이터를 표시합니다'
+              : '원형 반경 내 데이터만 표시합니다'
+            }
+          </div>
+        </div>
+
         {/* 범죄 유형 필터 */}
         <div className="mb-4">
           <div className="flex items-center justify-between mb-2">
@@ -704,8 +799,17 @@ const RiskReplayMap = () => {
                 <div>활성 영역: {buckets.length}개</div>
                 {activeBucket && activeBucket.status === 'completed' && (
                   <>
-                    <div>현재 영역: {filteredCrimesInActiveBucket.length}건</div>
+                    <div>현재 영역: {filteredCrimesInActiveBucket.length}건 
+                      <span className="text-xs text-gray-500 dark:text-gray-400">
+                        ({showBoundingBoxes ? '전체' : '반경 내'})
+                      </span>
+                    </div>
                     <div>모든 영역: {filteredCrimes.length}건</div>
+                    {showBoundingBoxes && activeBucket.data && activeBucket.rawData && (
+                      <div className="text-xs text-gray-500 dark:text-gray-400">
+                        반경 내: {activeBucket.data.length}건 / 전체: {activeBucket.rawData.length}건
+                      </div>
+                    )}
                   </>
                 )}
                 <div className="text-gray-500 dark:text-gray-400">검색 반경 {searchRadius}km</div>
@@ -806,7 +910,9 @@ const RiskReplayMap = () => {
                 stroked: true
               })
             )),
+            ...(showBoundingBoxes ? boundingBoxLayers : []),
             radiusLayer,
+            ...(newAreaBoundingBoxLayer ? [newAreaBoundingBoxLayer] : []),
             ...(radiusPreviewLayer ? [radiusPreviewLayer] : []),
             crimeLayer
           ]}

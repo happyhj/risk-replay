@@ -23,7 +23,8 @@ export interface DataBucket {
     maxLng: number;
   };
   city: string;
-  data: Crime[];
+  data: Crime[]; // 반경 내 필터링된 데이터
+  rawData?: Crime[]; // bounding box 전체 데이터
   loadingProgress: LoadingProgress;
   status: 'pending' | 'loading' | 'completed' | 'error' | 'cancelled' | 'paused';
   error?: string;

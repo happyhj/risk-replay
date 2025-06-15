@@ -290,7 +290,8 @@ export const useCrimeBuckets = () => {
         const newBuckets = new Map(prev);
         const bucket = newBuckets.get(bucketId);
         if (bucket) {
-          bucket.data = filteredCrimes;
+          bucket.data = filteredCrimes; // 반경 내 데이터
+          bucket.rawData = allData; // bounding box 전체 데이터
           bucket.status = 'completed';
           bucket.loadingProgress = {
             currentCount: filteredCrimes.length,
@@ -496,76 +497,48 @@ export const useCrimeBuckets = () => {
       newRadius
     };
 
-    // 새 버킷 정보 준비
-    const newBucketId = uuidv4();
-    const usedColors = Array.from(buckets.values())
-      .filter(b => b.id !== bucketId) // 삭제될 버킷 제외
-      .map(b => b.color);
-    const color = getNextBucketColor(usedColors);
-    
-    // 반경을 위도/경도 차이로 변환
-    const latDelta = newRadius / 111;
-    const lngDelta = newRadius / (111 * Math.cos(bucketInfo.center.latitude * Math.PI / 180));
-
-    const bounds = {
-      minLat: bucketInfo.center.latitude - latDelta,
-      maxLat: bucketInfo.center.latitude + latDelta,
-      minLng: bucketInfo.center.longitude - lngDelta,
-      maxLng: bucketInfo.center.longitude + lngDelta
-    };
-
-    const bucketName = `${bucketInfo.name} (${newRadius}km)`;
-    const abortController = new AbortController();
-
-    const newBucket: DataBucket = {
-      id: newBucketId,
-      name: bucketName,
-      center: bucketInfo.center,
-      radiusKm: newRadius,
-      bounds,
-      city: bucketInfo.city,
-      data: [],
-      loadingProgress: {
-        currentCount: 0,
-        isEstimating: true,
-        estimatedTotal: 0,
-        currentPage: 0,
-        status: '검색 준비 중...'
-      },
-      status: 'loading',
-      createdAt: new Date(),
-      color,
-      abortController
-    };
-
-    // 기존 버킷 삭제하고 새 버킷 생성을 원자적으로 처리
+    // 기존 버킷 삭제
     setBuckets(prev => {
       const newBuckets = new Map(prev);
-      
-      // 기존 버킷 삭제
       const bucketToDelete = newBuckets.get(bucketId);
+      
       if (bucketToDelete?.abortController) {
         bucketToDelete.abortController.abort();
       }
       pausingBucketsRef.current.delete(bucketId);
       newBuckets.delete(bucketId);
       
-      // 새 버킷 추가
-      newBuckets.set(newBucketId, newBucket);
-      
       return newBuckets;
     });
 
-    // 활성 버킷 업데이트
-    setActiveBucketId(newBucketId);
+    // 활성 버킷이 삭제되는 경우 처리
+    if (activeBucketId === bucketId) {
+      setActiveBucketId(null);
+    }
 
-    // 데이터 로딩 시작
-    loadBucketData(newBucketId, bucketInfo.city, bucketInfo.center, newRadius, bounds, abortController.signal);
+    // 삭제 완료 후 큐 시스템을 통해 새 버킷 생성
+    setTimeout(async () => {
+      try {
+        const newBucketId = await createBucket(
+          bucketInfo.city, 
+          bucketInfo.center, 
+          bucketInfo.newRadius, 
+          `${bucketInfo.name} (${bucketInfo.newRadius}km)`
+        );
+        // 새 버킷을 활성화
+        if (newBucketId) {
+          setActiveBucketId(newBucketId);
+        }
+      } catch (error) {
+        console.error('Failed to create bucket with smaller radius:', error);
+        alert(error instanceof Error ? error.message : '새 영역 생성 실패');
+      }
+    }, 100); // 100ms 지연으로 상태 업데이트 완료 보장
 
-  }, [buckets, activeBucketId, setActiveBucketId]);
+  }, [buckets, activeBucketId, setActiveBucketId, createBucket]);
 
   // 모든 버킷의 데이터 합치기
-  const getAllCrimesFromBuckets = useCallback((): Crime[] => {
+  const getAllCrimesFromBuckets = useCallback((useRawData: boolean = false): Crime[] => {
     const allCrimes: Crime[] = [];
     
     // 주의: crime.id가 항상 null이므로 ID 기반 중복 제거는 사용할 수 없음
@@ -573,11 +546,13 @@ export const useCrimeBuckets = () => {
     // 실제 중복 제거가 필요한 경우, 위치+시간 기반 로직 구현 필요
     for (const bucket of buckets.values()) {
       if (bucket.status === 'completed') {
-        allCrimes.push(...bucket.data);
+        const dataToUse = useRawData ? (bucket.rawData || bucket.data) : bucket.data;
+        allCrimes.push(...dataToUse);
       }
     }
     
-    console.log(`📊 Combined ${allCrimes.length} crimes from ${buckets.size} buckets`);
+    const dataType = useRawData ? 'raw (bounding box)' : 'filtered (radius)';
+    console.log(`📊 Combined ${allCrimes.length} ${dataType} crimes from ${buckets.size} buckets`);
     return allCrimes;
   }, [buckets]);
 

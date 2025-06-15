@@ -34,20 +34,11 @@ export const createCrime2DStackLayer = ({
     data,
     
     // 3D 위치 설정 (스택 위치 또는 기본 높이)
-    getPosition: (d: any) => {
-      const pos = [
-        d.stackPosition?.longitude || d.longitude,
-        d.stackPosition?.latitude || d.latitude,
-        d.stackPosition?.elevation || 50  // 스택 높이 또는 기본 50m
-      ];
-      
-      // 첫 번째 포인트 로깅
-      if (d === data[0]) {
-        console.log('🎯 First position:', pos);
-      }
-      
-      return pos;
-    },
+    getPosition: (d: any) => [
+      d.stackPosition?.longitude || d.longitude,
+      d.stackPosition?.latitude || d.latitude,
+      d.stackPosition?.elevation || 50  // 스택 높이 또는 기본 50m
+    ],
     
     // 크기 설정
     getRadius: (d: any) => d.risk_score * getRadiusScale() * 0.8,
