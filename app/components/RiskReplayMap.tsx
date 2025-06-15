@@ -782,105 +782,127 @@ const RiskReplayMap = () => {
         </DeckGL>
       </div>
 
-      {/* 시간 필터 패널 - 우측 하단 컴팩트 */}
-      <div className="absolute bottom-4 right-4 z-10 bg-white dark:bg-gray-800 rounded-lg shadow-lg p-3 w-80">
-        <div className="space-y-3">
-          {/* 전체 표시 체크박스 */}
-          <div className="flex items-center space-x-2">
-            <input
-              type="checkbox"
-              id="showAllTime"
-              checked={showAllTime}
-              onChange={(e) => setShowAllTime(e.target.checked)}
-              className="rounded"
-            />
-            <label htmlFor="showAllTime" className="text-sm font-medium text-gray-700 dark:text-gray-300">
-              전체 시간 표시
-            </label>
-          </div>
+      {/* 타임랩스 플레이어 - 미니멀 디자인 */}
+      {buckets.length > 0 && (
+        <div className="absolute bottom-4 right-4 z-10">
+          <div className="group">
+            {/* 전체 시간 토글 */}
+            <div className="mb-2 flex justify-end">
+              <label className="flex items-center gap-2 bg-white/90 dark:bg-gray-800/90 backdrop-blur-sm rounded-full px-3 py-1.5 shadow-sm">
+                <span className="text-xs font-medium text-gray-700 dark:text-gray-300">전체 시간</span>
+                <input
+                  type="checkbox"
+                  checked={showAllTime}
+                  onChange={(e) => setShowAllTime(e.target.checked)}
+                  className="w-4 h-4 rounded"
+                />
+              </label>
+            </div>
 
-          {!showAllTime && (
-            <>
-              {/* 재생 컨트롤 */}
-              <div className="mb-3">
-                <div className="flex items-center space-x-2 mb-2">
+            {!showAllTime && (
+              <div className="bg-white/95 dark:bg-gray-800/95 backdrop-blur-sm rounded-2xl shadow-xl border border-gray-200/50 dark:border-gray-600/50 transition-all duration-300 group-hover:shadow-2xl">
+                {/* 컴팩트 플레이어 바 */}
+                <div className="flex items-center gap-3 px-4 py-3">
+                  {/* 재생 버튼 */}
                   <button
                     onClick={togglePlayback}
-                    className={`px-3 py-2 rounded text-sm font-medium ${
-                      isPlaying 
-                        ? 'bg-red-500 hover:bg-red-600 text-white' 
-                        : 'bg-blue-500 hover:bg-blue-600 text-white'
-                    }`}
+                    className={`
+                      flex items-center justify-center w-10 h-10 rounded-full transition-all duration-200 shadow-sm
+                      ${isPlaying 
+                        ? 'bg-red-500 hover:bg-red-600 text-white shadow-red-200 dark:shadow-red-900/50' 
+                        : 'bg-blue-500 hover:bg-blue-600 text-white shadow-blue-200 dark:shadow-blue-900/50'
+                      }
+                    `}
                   >
-                    {isPlaying ? '⏸️ 정지' : '▶️ 재생'}
+                    {isPlaying ? (
+                      <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z" />
+                      </svg>
+                    ) : (
+                      <svg className="w-5 h-5 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M8 5v14l11-7z" />
+                      </svg>
+                    )}
                   </button>
-                  <span className="text-xs text-gray-500 dark:text-gray-400">
-                    {isPlaying ? '24초 타임랩스 재생 중' : '24시간을 24초에'}
-                  </span>
-                </div>
-                {/* 시간대 표시 */}
-                <div className="flex items-center space-x-2">
-                  <span className="text-lg">{getTimeLabel(selectedHour).emoji}</span>
-                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{getTimeLabel(selectedHour).label}</span>
-                </div>
-              </div>
 
-              {/* 시간 슬라이더 */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                    시간: {String(selectedHour).padStart(2, '0')}:{String(Math.floor(selectedMinute)).padStart(2, '0')}
-                  </label>
-                  <span className="text-xs text-gray-500 dark:text-gray-400">
-                    ±{timeRangeMinutes/2}분
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="23"
-                  value={selectedHour}
-                  onChange={(e) => {
-                    if (!isPlaying) {
-                      setSelectedHour(Number(e.target.value));
-                      setSelectedMinute(0);
-                    }
-                  }}
-                  disabled={isPlaying}
-                  className="w-full disabled:opacity-50"
-                />
-                <div className="flex justify-between text-xs text-gray-400 mt-1">
-                  <span>00:00</span>
-                  <span>12:00</span>
-                  <span>23:59</span>
-                </div>
-              </div>
+                  {/* 현재 시간 표시 */}
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl">{getTimeLabel(selectedHour).emoji}</span>
+                    <div className="flex flex-col">
+                      <span className="text-sm font-bold text-gray-900 dark:text-white leading-none">
+                        {String(selectedHour).padStart(2, '0')}:{String(Math.floor(selectedMinute)).padStart(2, '0')}
+                      </span>
+                      <span className="text-xs text-gray-500 dark:text-gray-400 leading-none">
+                        {getTimeLabel(selectedHour).label}
+                      </span>
+                    </div>
+                  </div>
 
-              {/* 시간 범위 슬라이더 */}
-              <div>
-                <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">
-                  범위: ±{timeRangeMinutes/2}분
-                </label>
-                <input
-                  type="range"
-                  min="10"
-                  max="180"
-                  step="10"
-                  value={timeRangeMinutes}
-                  onChange={(e) => setTimeRangeMinutes(Number(e.target.value))}
-                  disabled={isPlaying}
-                  className="w-full disabled:opacity-50"
-                />
-                <div className="flex justify-between text-xs text-gray-400 mt-1">
-                  <span>±5분</span>
-                  <span>±1시간</span>
-                  <span>±1.5시간</span>
+                  {/* 시간 슬라이더 */}
+                  <div className="flex-1 px-2">
+                    <div className="relative">
+                      <input
+                        type="range"
+                        min="0"
+                        max="23"
+                        value={selectedHour}
+                        onChange={(e) => {
+                          if (!isPlaying) {
+                            setSelectedHour(Number(e.target.value));
+                            setSelectedMinute(0);
+                          }
+                        }}
+                        disabled={isPlaying}
+                        className={`
+                          w-full h-2 bg-gray-200 dark:bg-gray-600 rounded-lg appearance-none cursor-pointer
+                          disabled:opacity-50 disabled:cursor-not-allowed
+                          slider-thumb
+                        `}
+                        style={{
+                          background: `linear-gradient(to right, 
+                            #3b82f6 0%, 
+                            #3b82f6 ${(selectedHour / 23) * 100}%, 
+                            #e5e7eb ${(selectedHour / 23) * 100}%, 
+                            #e5e7eb 100%)`
+                        }}
+                      />
+                      <div className="flex justify-between text-xs text-gray-400 mt-1 px-1">
+                        <span>00</span>
+                        <span>12</span>
+                        <span>23</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 범위 드롭다운 */}
+                  <div className="relative">
+                    <select
+                      value={timeRangeMinutes}
+                      onChange={(e) => setTimeRangeMinutes(Number(e.target.value))}
+                      disabled={isPlaying}
+                      className="appearance-none bg-transparent text-xs font-medium text-gray-700 dark:text-gray-300 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed pr-4 focus:outline-none"
+                    >
+                      <option value={10}>±5분</option>
+                      <option value={30}>±15분</option>
+                      <option value={60}>±30분</option>
+                      <option value={120}>±1시간</option>
+                      <option value={180}>±1.5시간</option>
+                    </select>
+                    <svg 
+                      className="absolute right-0 top-1/2 transform -translate-y-1/2 w-3 h-3 text-gray-400 pointer-events-none" 
+                      fill="none" 
+                      stroke="currentColor" 
+                      viewBox="0 0 24 24"
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </div>
                 </div>
               </div>
-            </>
-          )}
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };
