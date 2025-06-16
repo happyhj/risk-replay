@@ -11,6 +11,7 @@ import { createCrimeScatterLayer } from './CrimeScatterLayer';
 import { createCrime2DStackLayer } from './Crime2DStackLayer';
 import { createCrime3DStackLayer } from './Crime3DStackLayer';
 import { generateStackedCrimeData } from '../utils/crimeClusterUtils';
+import { getNextBucketColor } from '../types/dataBucket';
 
 // 범죄 카테고리 정보
 const crimeCategories = [
@@ -57,7 +58,7 @@ const RiskReplayMap = () => {
   );
   const [viewMode, setViewMode] = useState<'flat' | '2d-stack' | '3d-stack'>('flat');
   const [radiusPreview, setRadiusPreview] = useState<{bucketId: string, radius: number} | null>(null);
-  const [showBoundingBoxes, setShowBoundingBoxes] = useState(true); // bounding box 표시 여부
+  const [showBoundingBoxes, setShowBoundingBoxes] = useState(false); // bounding box 표시 여부
   const [isControlExpanded, setIsControlExpanded] = useState(false); // 컨트롤 패널 확장 상태
 
   // 스택 모드일 때 카메라 각도 자동 조정
@@ -103,7 +104,32 @@ const RiskReplayMap = () => {
   } = useCrimeBuckets();
 
   const allCrimes = getAllCrimesFromBuckets(showBoundingBoxes); // showBoundingBoxes에 따라 다른 데이터
-  const loading = buckets.some(b => b.status === 'loading');
+  
+  // 다음에 할당될 색상 계산
+  const nextColor = getNextBucketColor(buckets.map(b => b.color));
+
+  // HEX 색상을 RGB 배열로 변환
+  const hexToRgb = (hex: string): [number, number, number] => {
+    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+    return result ? [
+      parseInt(result[1], 16),
+      parseInt(result[2], 16),
+      parseInt(result[3], 16)
+    ] : [128, 128, 128];
+  };
+
+  // 다음 색상의 RGB 값
+  const nextColorRgb = hexToRgb(nextColor);
+
+  // 숫자 축약 표시 함수
+  const formatCount = (count: number): string => {
+    if (count >= 1000000) {
+      return `${(count / 1000000).toFixed(1)}M`;
+    } else if (count >= 1000) {
+      return `${(count / 1000).toFixed(1)}K`;
+    }
+    return count.toString();
+  };
   
   // 디버깅
   React.useEffect(() => {
@@ -389,8 +415,8 @@ const RiskReplayMap = () => {
       }
     ],
     getPolygon: d => d.polygon,
-    getFillColor: [100, 100, 255, 50],
-    getLineColor: [100, 100, 255, 200],
+    getFillColor: [...nextColorRgb, 50], // 다음 할당될 색상과 맞춤
+    getLineColor: [...nextColorRgb, 200], // 다음 할당될 색상과 맞춤
     getLineWidth: 2,
     lineWidthMinPixels: 2,
     pickable: false,
@@ -452,8 +478,8 @@ const RiskReplayMap = () => {
       })()
     }],
     getPolygon: d => d.polygon,
-    getFillColor: [100, 100, 255, 30], // 파란색 반투명
-    getLineColor: [100, 100, 255, 150], // 파란색
+    getFillColor: [...nextColorRgb, 30], // 다음 할당될 색상과 맞춤
+    getLineColor: [...nextColorRgb, 150], // 다음 할당될 색상과 맞춤
     getLineWidth: 2,
     lineWidthMinPixels: 2,
     pickable: false,
@@ -472,16 +498,6 @@ const RiskReplayMap = () => {
       hour: '2-digit',
       minute: '2-digit'
     });
-  };
-
-  // HEX 색상을 RGB 배열로 변환
-  const hexToRgb = (hex: string): [number, number, number] => {
-    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-    return result ? [
-      parseInt(result[1], 16),
-      parseInt(result[2], 16),
-      parseInt(result[3], 16)
-    ] : [128, 128, 128];
   };
 
   // 기존 영역들의 bounding box 레이어들
@@ -525,32 +541,56 @@ const RiskReplayMap = () => {
 
       {/* 영역 추가 컨트롤 바 - 중앙 상단 (세로 스택) */}
       <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-20">
-        <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-2 flex flex-col space-y-2">
-          {/* 새 영역 추가 버튼 (반경 정보 통합) */}
-          <button
-            onClick={handleSearchThisArea}
-            className="border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 font-medium py-2 px-3 rounded flex items-center justify-center space-x-2 transition-colors"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-            </svg>
-            <span className="text-sm">
-              {loading ? '대기열 추가' : '추가'} ({searchRadius}km)
-            </span>
-          </button>
-          
-          {/* 검색 반경 슬라이더 */}
-          <input
-            type="range"
-            min="0.4"
-            max="1"
-            step="0.1"
-            value={searchRadius}
-            onChange={(e) => {
-              setSearchRadius(Number(e.target.value));
-            }}
-            className="w-full accent-blue-500"
-          />
+        <div className="bg-white/95 dark:bg-gray-800/95 backdrop-blur-sm rounded-2xl shadow-xl border border-gray-200/50 dark:border-gray-600/50 transition-all duration-300 hover:shadow-2xl overflow-hidden">
+          <div className="p-4 flex flex-col space-y-3">
+            {/* 새 영역 추가 버튼 (반경 정보 통합) */}
+            <button
+              onClick={handleSearchThisArea}
+              className="relative overflow-hidden font-medium py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition-all duration-200 shadow-sm text-white"
+              style={{
+                background: `linear-gradient(135deg, ${nextColor}, ${nextColor}dd)`,
+                boxShadow: `0 4px 12px ${nextColor}33`
+              }}
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+              </svg>
+              <span className="text-sm font-medium">
+                새 영역 추가
+              </span>
+              <span className="text-xs bg-white/20 px-2 py-0.5 rounded-full">
+                {searchRadius}km
+              </span>
+            </button>
+            
+            {/* 검색 반경 슬라이더 */}
+            <div className="space-y-2">
+              <div className="relative">
+                <input
+                  type="range"
+                  min="0.4"
+                  max="1"
+                  step="0.1"
+                  value={searchRadius}
+                  onChange={(e) => {
+                    setSearchRadius(Number(e.target.value));
+                  }}
+                  className="w-full h-2 bg-gray-200 dark:bg-gray-600 rounded-lg appearance-none cursor-pointer slider-thumb"
+                  style={{
+                    background: `linear-gradient(to right, 
+                      #3b82f6 0%, 
+                      #3b82f6 ${((searchRadius - 0.4) / (1 - 0.4)) * 100}%, 
+                      #e5e7eb ${((searchRadius - 0.4) / (1 - 0.4)) * 100}%, 
+                      #e5e7eb 100%)`
+                  }}
+                />
+                <div className="flex justify-between text-xs text-gray-400 mt-1">
+                  <span>0.4km</span>
+                  <span>1.0km</span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -631,7 +671,7 @@ const RiskReplayMap = () => {
       {/* 컨트롤 패널 - 최소화 가능 */}
       {buckets.length > 0 && (
         <div className="absolute top-4 left-4 z-10">
-          <div className="w-72 bg-white/95 dark:bg-gray-800/95 backdrop-blur-sm rounded-2xl shadow-xl border border-gray-200/50 dark:border-gray-600/50 transition-all duration-300 hover:shadow-2xl overflow-hidden">
+          <div className="w-60 bg-white/95 dark:bg-gray-800/95 backdrop-blur-sm rounded-2xl shadow-xl border border-gray-200/50 dark:border-gray-600/50 transition-all duration-300 hover:shadow-2xl overflow-hidden">
             
             {/* 헤더 - 항상 표시 */}
             <div className={`flex items-center justify-between p-4 ${isControlExpanded ? 'pb-2' : ''}`}>
@@ -645,11 +685,10 @@ const RiskReplayMap = () => {
                 {!isControlExpanded && (
                   <button
                     onClick={cycleViewMode}
-                    className="flex items-center gap-1 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 px-3 py-1.5 rounded-lg transition-colors"
+                    className="flex items-center justify-center w-8 h-8 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg transition-colors"
                     title={`현재: ${getViewModeInfo().label} (클릭하여 변경)`}
                   >
                     <span className="text-sm">{getViewModeInfo().icon}</span>
-                    <span className="text-xs font-medium text-gray-700 dark:text-gray-300">{getViewModeInfo().label}</span>
                   </button>
                 )}
               </div>
@@ -657,7 +696,7 @@ const RiskReplayMap = () => {
               <div className="flex items-center gap-2">
                 {/* 데이터 건수 */}
                 <div className="text-xs text-gray-500 dark:text-gray-400 bg-blue-50 dark:bg-blue-900/20 px-2 py-1 rounded-full">
-                  {filteredCrimes.length}건
+                  {formatCount(filteredCrimes.length)}
                 </div>
                 
                 {/* 접기/펼치기 버튼 */}
@@ -674,7 +713,7 @@ const RiskReplayMap = () => {
             </div>
 
             {/* 확장 컨텐츠 */}
-            <div className={`transition-all duration-300 overflow-hidden ${isControlExpanded ? 'max-h-96 opacity-100' : 'max-h-0 opacity-0'}`}>
+            <div className={`transition-all duration-300 overflow-hidden ${isControlExpanded ? 'max-h-[32rem] opacity-100' : 'max-h-0 opacity-0'}`}>
               <div className="px-4 pb-4 space-y-4">
                 {/* 시각화 모드 세그먼트 컨트롤 - 확장 상태에서만 표시 */}
                 <div>
@@ -756,7 +795,7 @@ const RiskReplayMap = () => {
                     </div>
                   </div>
                   
-                  <div className="grid grid-cols-2 gap-2 max-h-32 overflow-y-auto">
+                  <div className="grid grid-cols-1 gap-2 max-h-64 overflow-y-auto">
                     {crimeCategories.map(category => (
                       <label
                         key={category.code}
