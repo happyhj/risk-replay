@@ -58,6 +58,7 @@ const RiskReplayMap = () => {
   const [viewMode, setViewMode] = useState<'flat' | '2d-stack' | '3d-stack'>('flat');
   const [radiusPreview, setRadiusPreview] = useState<{bucketId: string, radius: number} | null>(null);
   const [showBoundingBoxes, setShowBoundingBoxes] = useState(true); // bounding box 표시 여부
+  const [isControlExpanded, setIsControlExpanded] = useState(false); // 컨트롤 패널 확장 상태
 
   // 스택 모드일 때 카메라 각도 자동 조정
   React.useEffect(() => {
@@ -67,6 +68,23 @@ const RiskReplayMap = () => {
       setViewState(prev => ({ ...prev, pitch: 0 }));
     }
   }, [viewMode]);
+
+  // 시각화 모드 순환 함수
+  const cycleViewMode = () => {
+    const modes: ('flat' | '2d-stack' | '3d-stack')[] = ['flat', '2d-stack', '3d-stack'];
+    const currentIndex = modes.indexOf(viewMode);
+    const nextIndex = (currentIndex + 1) % modes.length;
+    setViewMode(modes[nextIndex]);
+  };
+
+  // 현재 시각화 모드 정보
+  const getViewModeInfo = () => {
+    switch (viewMode) {
+      case 'flat': return { icon: '⚪', label: '평면' };
+      case '2d-stack': return { icon: '📊', label: '2D' };
+      case '3d-stack': return { icon: '🌐', label: '3D' };
+    }
+  };
 
 
   // 데이터 버킷 관리 훅
@@ -100,10 +118,8 @@ const RiskReplayMap = () => {
   const filteredCrimes = React.useMemo(() => {
     let filtered = allCrimes;
     
-    // 카테고리 필터링 (선택된 카테고리가 있을 때만)
-    if (selectedCategories.size > 0) {
-      filtered = filtered.filter(crime => selectedCategories.has(crime.risk_category));
-    }
+    // 카테고리 필터링 (선택 상태 정확히 반영)
+    filtered = filtered.filter(crime => selectedCategories.has(crime.risk_category));
     
     // 시간 필터링
     if (!showAllTime) {
@@ -612,96 +628,175 @@ const RiskReplayMap = () => {
         </div>
       )}
 
-      {/* 시각화 및 필터 패널 */}
-      <div className="absolute top-4 left-4 z-10 bg-white dark:bg-gray-800 rounded-lg shadow-lg p-3 w-72">
-        <h1 className="text-base font-bold mb-2 text-gray-900 dark:text-white">필터 & 시각화</h1>
+      {/* 컨트롤 패널 - 최소화 가능 */}
+      {buckets.length > 0 && (
+        <div className="absolute top-4 left-4 z-10">
+          <div className="w-80 bg-white/95 dark:bg-gray-800/95 backdrop-blur-sm rounded-2xl shadow-xl border border-gray-200/50 dark:border-gray-600/50 transition-all duration-300 hover:shadow-2xl overflow-hidden">
+            
+            {/* 헤더 - 항상 표시 */}
+            <div className={`flex items-center justify-between p-4 ${isControlExpanded ? 'pb-2' : ''}`}>
+              <div className="flex items-center gap-3">
+                <h1 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                  <span className="text-xl">🎛️</span>
+                  컨트롤
+                </h1>
+                
+                {/* 시각화 모드 순환 버튼 - 최소화 상태에서만 표시 */}
+                {!isControlExpanded && (
+                  <button
+                    onClick={cycleViewMode}
+                    className="flex items-center gap-1 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 px-3 py-1.5 rounded-lg transition-colors"
+                    title={`현재: ${getViewModeInfo().label} (클릭하여 변경)`}
+                  >
+                    <span className="text-sm">{getViewModeInfo().icon}</span>
+                    <span className="text-xs font-medium text-gray-700 dark:text-gray-300">{getViewModeInfo().label}</span>
+                  </button>
+                )}
+              </div>
 
-        {/* 시각화 모드 선택 - 컴팩트 */}
-        <div className="mb-3">
-          <h3 className="text-sm font-medium mb-2 text-gray-700 dark:text-gray-300">시각화 모드</h3>
-          <div className="flex flex-wrap gap-2">
-            {[
-              { value: 'flat', label: '평면' },
-              { value: '2d-stack', label: '2D스택' },
-              { value: '3d-stack', label: '3D구체' }
-            ].map((mode) => (
-              <label key={mode.value} className="flex items-center cursor-pointer">
-                <input
-                  type="radio"
-                  name="viewMode"
-                  value={mode.value}
-                  checked={viewMode === mode.value}
-                  onChange={(e) => setViewMode(e.target.value as 'flat' | '2d-stack' | '3d-stack')}
-                  className="mr-1 text-blue-600"
-                />
-                <span className="text-xs text-gray-600 dark:text-gray-400">{mode.label}</span>
-              </label>
-            ))}
-          </div>
-        </div>
-
-        {/* bounding box 토글 - 컴팩트 */}
-        <div className="mb-3">
-          <label className="flex items-center cursor-pointer">
-            <input
-              type="checkbox"
-              checked={showBoundingBoxes}
-              onChange={(e) => setShowBoundingBoxes(e.target.checked)}
-              className="mr-2 text-blue-600"
-            />
-            <div>
-              <span className="text-sm text-gray-600 dark:text-gray-400">영역 경계 표시</span>
-              <div className="text-xs text-gray-500 dark:text-gray-500">
-                {showBoundingBoxes ? '사각형 + 전체 데이터' : '원형 + 반경 내 데이터'}
+              <div className="flex items-center gap-2">
+                {/* 데이터 건수 */}
+                <div className="text-xs text-gray-500 dark:text-gray-400 bg-blue-50 dark:bg-blue-900/20 px-2 py-1 rounded-full">
+                  {filteredCrimes.length}건
+                </div>
+                
+                {/* 접기/펼치기 버튼 */}
+                <button
+                  onClick={() => setIsControlExpanded(!isControlExpanded)}
+                  className="p-1.5 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
+                  title={isControlExpanded ? "접기" : "펼치기"}
+                >
+                  <svg className={`w-4 h-4 transition-transform duration-200 ${isControlExpanded ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
               </div>
             </div>
-          </label>
-        </div>
 
-        {/* 범죄 유형 필터 - 컴팩트 */}
-        <div className="mb-3">
-          <div className="flex items-center justify-between mb-1">
-            <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">범죄 유형</h3>
-            <button
-              onClick={toggleAllCategories}
-              className="text-xs text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300"
-            >
-              {selectedCategories.size === crimeCategories.length ? '모두 해제' : '모두 선택'}
-            </button>
-          </div>
-          <div className="text-xs mb-1 text-gray-500 dark:text-gray-400">
-            {selectedCategories.size}/{crimeCategories.length}개 선택됨
-          </div>
-          <div className="grid grid-cols-2 gap-1 text-xs max-h-28 overflow-y-auto">
-            {crimeCategories.map(category => (
-              <label
-                key={category.code}
-                className="flex items-center cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700 p-1 rounded"
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedCategories.has(category.code)}
-                  onChange={() => toggleCategory(category.code)}
-                  className="mr-1 w-3 h-3 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500 dark:focus:ring-blue-400"
-                />
-                <div 
-                  className="w-2 h-2 rounded-full mr-1 flex-shrink-0" 
-                  style={{backgroundColor: `rgb(${category.color.join(',')})`}}
-                />
-                <span className="text-gray-600 dark:text-gray-400 truncate text-xs">{category.name}</span>
-              </label>
-            ))}
+            {/* 확장 컨텐츠 */}
+            <div className={`transition-all duration-300 overflow-hidden ${isControlExpanded ? 'max-h-96 opacity-100' : 'max-h-0 opacity-0'}`}>
+              <div className="px-4 pb-4 space-y-4">
+                {/* 시각화 모드 세그먼트 컨트롤 - 확장 상태에서만 표시 */}
+                <div>
+                  <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-2 mb-3">
+                    <span>🎨</span> 시각화 모드
+                  </h3>
+                  <div className="flex bg-gray-100 dark:bg-gray-700 rounded-xl p-1">
+                    {[
+                      { mode: 'flat' as const, icon: '⚪', label: '평면' },
+                      { mode: '2d-stack' as const, icon: '📊', label: '2D' },
+                      { mode: '3d-stack' as const, icon: '🌐', label: '3D' }
+                    ].map((item) => (
+                      <button
+                        key={item.mode}
+                        onClick={() => setViewMode(item.mode)}
+                        className={`
+                          flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium transition-all duration-200
+                          ${viewMode === item.mode
+                            ? 'bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow-sm'
+                            : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+                          }
+                        `}
+                      >
+                        <span className="text-sm">{item.icon}</span>
+                        <span>{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 영역 표시 토글 */}
+                <div>
+                  <label className="flex items-center justify-between cursor-pointer bg-gray-50 dark:bg-gray-700/50 rounded-xl p-3 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+                    <div className="flex items-start gap-2">
+                      <span className="text-sm mt-0.5">🔲</span>
+                      <div className="flex-1">
+                        <div className="text-sm font-medium text-gray-900 dark:text-white leading-tight">영역 경계 표시</div>
+                        <div className="text-xs text-gray-500 dark:text-gray-400 leading-tight mt-0.5">
+                          {showBoundingBoxes ? '사각형 + 전체 데이터' : '원형 + 반경 내 데이터'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="relative flex-shrink-0 ml-3">
+                      <input
+                        type="checkbox"
+                        checked={showBoundingBoxes}
+                        onChange={(e) => setShowBoundingBoxes(e.target.checked)}
+                        className="sr-only"
+                      />
+                      <div className={`
+                        w-10 h-6 rounded-full transition-colors duration-200 ease-in-out flex items-center
+                        ${showBoundingBoxes ? 'bg-blue-500' : 'bg-gray-300 dark:bg-gray-600'}
+                      `}>
+                        <div className={`
+                          w-4 h-4 bg-white rounded-full shadow-sm transition-transform duration-200 ease-in-out
+                          ${showBoundingBoxes ? 'translate-x-5' : 'translate-x-1'}
+                        `} />
+                      </div>
+                    </div>
+                  </label>
+                </div>
+
+                {/* 범죄 유형 필터 */}
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-2">
+                      <span>🏷️</span> 범죄 유형
+                    </h3>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-700 px-2 py-1 rounded-full">
+                        {selectedCategories.size}/{crimeCategories.length}
+                      </span>
+                      <button
+                        onClick={toggleAllCategories}
+                        className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 px-2 py-1 rounded-md hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors"
+                      >
+                        {selectedCategories.size === crimeCategories.length ? '해제' : '전체'}
+                      </button>
+                    </div>
+                  </div>
+                  
+                  <div className="grid grid-cols-2 gap-2 max-h-32 overflow-y-auto">
+                    {crimeCategories.map(category => (
+                      <label
+                        key={category.code}
+                        className="group flex items-center cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/50 p-2 rounded-lg transition-colors"
+                      >
+                        <div className="relative">
+                          <input
+                            type="checkbox"
+                            checked={selectedCategories.has(category.code)}
+                            onChange={() => toggleCategory(category.code)}
+                            className="sr-only"
+                          />
+                          <div className={`
+                            w-4 h-4 rounded border-2 transition-all duration-200 flex items-center justify-center
+                            ${selectedCategories.has(category.code)
+                              ? 'bg-blue-500 border-blue-500' 
+                              : 'border-gray-300 dark:border-gray-600 group-hover:border-gray-400 dark:group-hover:border-gray-500'
+                            }
+                          `}>
+                            {selectedCategories.has(category.code) && (
+                              <svg className="w-3 h-3 text-white" fill="currentColor" viewBox="0 0 20 20">
+                                <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                              </svg>
+                            )}
+                          </div>
+                        </div>
+                        <div 
+                          className="w-3 h-3 rounded-full ml-2 mr-2 flex-shrink-0" 
+                          style={{backgroundColor: `rgb(${category.color.join(',')})`}}
+                        />
+                        <span className="text-xs text-gray-700 dark:text-gray-300 truncate font-medium">{category.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
-
-        {/* 간소한 상태 정보 */}
-        {buckets.length > 0 && (
-          <div className="text-xs text-gray-500 dark:text-gray-400 pt-3 border-t border-gray-200 dark:border-gray-600">
-            <div>전체 데이터: {filteredCrimes.length}건</div>
-            <div>카테고리: {selectedCategories.size}/{crimeCategories.length}개 선택</div>
-          </div>
-        )}
-      </div>
+      )}
 
       {/* 데이터 버킷 패널 */}
       <DataBucketPanel
