@@ -631,7 +631,7 @@ const RiskReplayMap = () => {
       {/* 컨트롤 패널 - 최소화 가능 */}
       {buckets.length > 0 && (
         <div className="absolute top-4 left-4 z-10">
-          <div className="w-80 bg-white/95 dark:bg-gray-800/95 backdrop-blur-sm rounded-2xl shadow-xl border border-gray-200/50 dark:border-gray-600/50 transition-all duration-300 hover:shadow-2xl overflow-hidden">
+          <div className="w-72 bg-white/95 dark:bg-gray-800/95 backdrop-blur-sm rounded-2xl shadow-xl border border-gray-200/50 dark:border-gray-600/50 transition-all duration-300 hover:shadow-2xl overflow-hidden">
             
             {/* 헤더 - 항상 표시 */}
             <div className={`flex items-center justify-between p-4 ${isControlExpanded ? 'pb-2' : ''}`}>
